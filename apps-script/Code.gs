@@ -25,7 +25,8 @@
  * checked by AVIP Auth. AuthClient.gs and ErpBridge.gs must be in this project too,
  * and AUTH_URL and AUTH_KEY added in Project Settings → Script properties.
  * Everyone with a "Sales App Role" in the directory can use the app; role "Manager"
- * also sees every executive's visits (Team Visits screen). Every upload carries the
+ * also sees every executive's visits (Team Visits screen); role "Founder" sees only the
+ * team's work (no visits or leads of their own). Every upload carries the
  * phone's login, so the executive's name and mobile always come from the directory.
  *
  * Converted visits with an installation date are also sent to AVIP Solar Installation
@@ -217,7 +218,7 @@ function saveOfficer(book, d) {
 
 /** All visits of the whole team, for Sales App Role "Manager" in the Team Directory. */
 function teamVisits(book, d) {
-  if (d.user.role !== 'Manager') return { ok: false, error: 'Team view is only for Sales App Role "Manager". Ask the office.' };
+  if (!isManager(d.user)) return { ok: false, error: 'Team view is only for Sales App Role "Manager" or "Founder". Ask the office.' };
 
   const sv = tab(book, 'Site Visits', VISIT_HEADERS);
   const last = sv.getLastRow();
@@ -383,7 +384,8 @@ function reply(obj) {
 
 // ---------------------------------------------------------------- leads
 
-function isManager(u) { return clean(u && u.role) === 'Manager'; }
+// Sales App Role "Founder" sees the whole team like a Manager; in the app a Founder has no visits or leads of their own.
+function isManager(u) { const r = clean(u && u.role); return r === 'Manager' || r === 'Founder'; }
 function sameMobile(a, b) { return last10(a) !== '' && last10(a) === last10(b); }
 
 function leadRows(book) {
@@ -506,7 +508,7 @@ function stageFromVisit(book, d) {
 // ---------------------------------------------------------------- field route log
 
 /** Only the founders (Admin in the AVIP Team Directory's Expense column) see the route report. */
-function isFounder(u) { return !!(u && u.roles && clean(u.roles.expense) === 'Admin'); }
+function isFounder(u) { return !!(u && (clean(u.role) === 'Founder' || (u.roles && clean(u.roles.expense) === 'Admin'))); }
 
 function routeSheet(book) { return tab(book, 'Routes', ROUTE_HEADERS); }
 function dayKey(ms) { return Utilities.formatDate(new Date(Number(ms) || Date.now()), TZ, 'yyyy-MM-dd'); }

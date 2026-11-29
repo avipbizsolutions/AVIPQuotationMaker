@@ -42,6 +42,7 @@ object RouteLog {
 
     fun enabled(c: Context): Boolean {
         if (Catalog.settings["route_logging"].equals("off", true)) return false
+        if (Officer.founderOnly(c)) return false // a founder's own route is not recorded
         return Officer.isComplete(c)
     }
 

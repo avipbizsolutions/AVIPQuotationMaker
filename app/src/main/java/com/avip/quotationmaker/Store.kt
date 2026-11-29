@@ -27,7 +27,7 @@ object Officer {
     fun mobile(c: Context) = p(c).getString("mobile", "") ?: ""
     fun code(c: Context) = p(c).getString("code", "") ?: ""
     fun role(c: Context) = p(c).getString("role", "") ?: ""
-    /** A founder (Atul / Rahul): Admin in the directory's Expense column. Only they see the route report. */
+    /** A founder: Admin in the directory's Expense column, or Sales App Role "Founder". Only they see the route report. */
     fun founder(c: Context) = p(c).getBoolean("founder", false)
     fun designation(c: Context) = p(c).getString("designation", "") ?: ""
     fun token(c: Context) = p(c).getString("token", "") ?: ""
@@ -40,8 +40,8 @@ object Officer {
             .putString("code", user.optString("id").trim()).putString("role", user.optString("role").trim())
             .putString("designation", user.optString("designation").trim())
             .putString("token", token).putBoolean("mustSetPin", mustSetPin)
-            .putBoolean("team", user.optString("role") == "Manager")
-            .putBoolean("founder", user.optJSONObject("roles")?.optString("expense") == "Admin").apply()
+            .putBoolean("team", user.optString("role") == "Manager" || user.optString("role") == "Founder")
+            .putBoolean("founder", user.optJSONObject("roles")?.optString("expense") == "Admin" || user.optString("role") == "Founder").apply()
         if (!mustSetPin) Remote.queue(c, JSONObject().put("kind", "officer").put("installId", installId(c))
             .put("appVersion", Updater.currentVersionName(c)))
     }
@@ -51,8 +51,8 @@ object Officer {
         p(c).edit().putString("name", user.optString("name").trim()).putString("mobile", user.optString("mobile").trim())
             .putString("code", user.optString("id").trim()).putString("role", user.optString("role").trim())
             .putString("designation", user.optString("designation").trim())
-            .putBoolean("team", user.optString("role") == "Manager")
-            .putBoolean("founder", user.optJSONObject("roles")?.optString("expense") == "Admin").apply()
+            .putBoolean("team", user.optString("role") == "Manager" || user.optString("role") == "Founder")
+            .putBoolean("founder", user.optJSONObject("roles")?.optString("expense") == "Admin" || user.optString("role") == "Founder").apply()
     }
 
     /** Logs out (visits stay on the phone; unsent uploads wait for the next login). */
@@ -61,8 +61,14 @@ object Officer {
             .remove("designation").remove("token").remove("mustSetPin").remove("founder").apply()
     }
 
-    /** May see every executive's visits: Sales App Role "Manager" in the Team Directory. */
+    /** May see every executive's visits: Sales App Role "Manager" or "Founder" in the Team Directory. */
     fun teamView(c: Context) = p(c).getBoolean("team", false)
+
+    /**
+     * Sales App Role "Founder": sees only the team's work (Team Visits, Team Leads, route report),
+     * the price list and documents. No visits or leads of their own, and no route recording.
+     */
+    fun founderOnly(c: Context) = role(c) == "Founder"
 
     fun installId(c: Context): String {
         val prefs = p(c)

@@ -52,9 +52,9 @@ class MainActivity : AppCompatActivity() {
             if (isFinishing) return@launch
             r.onSuccess { o ->
                 val user = o.optJSONObject("user") ?: return@onSuccess
-                val before = Officer.teamView(this@MainActivity)
+                val before = Officer.teamView(this@MainActivity) to Officer.role(this@MainActivity)
                 Officer.refresh(this@MainActivity, user)
-                if (before != Officer.teamView(this@MainActivity)) build()
+                if (before != (Officer.teamView(this@MainActivity) to Officer.role(this@MainActivity))) build()
                 Remote.flushAsync(this@MainActivity)
             }
             val e = r.exceptionOrNull() as? RemoteException ?: return@launch // offline: keep working
@@ -137,6 +137,7 @@ class MainActivity : AppCompatActivity() {
 
         val inner = vertical { setPadding(dp(16), 0, dp(16), 0) }
         content.addView(inner)
+        if (Officer.founderOnly(this)) { founderHome(inner); return }
 
         // Main actions: a new lead, a visit to book, a site visit
         inner.addView(horizontal {
@@ -244,6 +245,54 @@ class MainActivity : AppCompatActivity() {
             })
         } else {
             visits.filter { it !in due }.take(4).forEach { inner.addView(visitRow(it) { build() }, lp().margins(this, b = 10)) }
+        }
+    }
+
+    /** Home for Sales App Role "Founder": the team's work, the price list and documents. Nothing of their own. */
+    private fun founderHome(inner: LinearLayout) {
+        fun tile(title: String, sub: String, iconRes: Int, tint: Int, subColor: Int = Ui.MUTED, open: () -> Unit) = horizontal {
+            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            foreground = context.ripple()
+            gravity = Gravity.CENTER_VERTICAL
+            addView(badge(iconRes, tint, 42, square = true))
+            addView(vertical {
+                addView(text(title, 15.5f, Ui.TEXT, bold = true))
+                addView(text(sub, 12f, subColor))
+            }, lp(0, WRAP, 1f).margins(context, l = 12))
+            addView(text("›", 28f, Ui.BRAND, bold = true))
+            setOnClickListener { open() }
+        }
+        inner.addView(text(tr("Team का काम", "Team performance"), 17f, Ui.TEXT, bold = true), lp().margins(this, t = 18, b = 10))
+        inner.addView(tile("Team Visits", "Every executive's visits, follow-ups and conversions", R.drawable.ic_person, Ui.BRAND_DARK) {
+            startActivity(Intent(this, TeamVisitsActivity::class.java))
+        }, lp().margins(this, b = 10))
+        val un = LeadStore.all(this).count { it.execMobile.isBlank() && it.isOpen }
+        inner.addView(tile("Team Leads", if (un > 0) tr("$un lead assign करनी हैं", "$un leads to assign") else tr("Executive pipeline और assign", "Executive pipeline and assigning"),
+            R.drawable.ic_person, Ui.BLUE, if (un > 0) Ui.DANGER else Ui.MUTED) {
+            startActivity(Intent(this, TeamLeadsActivity::class.java))
+        }, lp().margins(this, b = 10))
+        inner.addView(tile("Day Route Report", tr("हर executive का दिन का route — सिर्फ founders", "Each executive's day route — founders only"), R.drawable.ic_location, 0xFF6A1B9A.toInt()) {
+            startActivity(Intent(this, RouteReportActivity::class.java))
+        }, lp().margins(this, b = 16))
+
+        inner.addView(horizontal {
+            addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {
+                startActivity(Intent(context, PriceListActivity::class.java))
+            }, lp(0, WRAP, 1f).margins(context, r = 10))
+            addView(shortcut("Documents", tr("Brochure, rate card, forms", "Brochures, rate card, forms"), R.drawable.ic_grid, 0xFF0E6B3A.toInt()) {
+                startActivity(Intent(context, DocumentsActivity::class.java))
+            }, lp(0, WRAP, 1f))
+        }, lp().margins(this, b = 14))
+
+        val note = Catalog.settings["announcement"]
+        if (note.isNotBlank()) {
+            inner.addView(horizontal {
+                background = rounded(Ui.SUN_LIGHT, dpf(14f), Ui.SUN, dp(1))
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                addView(icon(R.drawable.ic_bolt, Ui.SUN, 22))
+                addView(text(note, 13.5f, Ui.TEXT), lp(0, WRAP, 1f).margins(context, l = 10))
+            }, lp().margins(this, b = 14))
         }
     }
 
