@@ -59,7 +59,9 @@ function erpBridge_(d, authApp) {
       return { at: Date.now(), sheets: book.getSheets().filter(function (sh) { return !only || only.indexOf(sh.getName()) >= 0; }).map(function (sh) {
         const nr = sh.getLastRow(), nc = sh.getLastColumn();
         const vals = nr && nc ? sh.getRange(1, 1, nr, nc).getValues() : [];
-        return { name: sh.getName(), rows: vals.map(function (r) { return r.map(function (v) { return v instanceof Date ? { d: v.getTime() } : v; }); }) };
+        const out = { name: sh.getName(), rows: vals.map(function (r) { return r.map(function (v) { return v instanceof Date ? { d: v.getTime() } : v; }); }) };
+        if (d.display) out.display = nr && nc ? sh.getRange(1, 1, nr, nc).getDisplayValues() : []; // as a person sees the cells (practice run of the move)
+        return out;
       }) };
     }
     if (d.kind === 'erpMirror') {
