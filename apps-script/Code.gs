@@ -22,7 +22,7 @@
  * When you change this code later: Deploy > Manage deployments > Edit > Version: New version.
  *
  * Login (common to all AVIP Solar apps): mobile + PIN from the AVIP Team Directory,
- * checked by AVIP Auth. AuthClient.gs must be pasted as a second file in this project,
+ * checked by AVIP Auth. AuthClient.gs and ErpBridge.gs must be in this project too,
  * and AUTH_URL and AUTH_KEY added in Project Settings → Script properties.
  * Everyone with a "Sales App Role" in the directory can use the app; role "Manager"
  * also sees every executive's visits (Team Visits screen). Every upload carries the
@@ -69,6 +69,10 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d.key !== SHARED_KEY) return reply({ ok: false, error: 'unauthorised' });
+    // the ERP server (erp.avipsolar.in) has its own key and is not a phone: see ErpBridge.gs
+    if (String(d.kind).indexOf('erp') === 0) return reply(Object.assign({ ok: true }, erpBridge_(d, 'sales')));
+    // after the move to the ERP server this sheet is only a copy: phones are sent to the new address
+    if (erpMoved_()) return reply({ ok: false, moved: true, error: 'The office server has moved. Close the app and open it again.' });
     // common AVIP login (AVIP Team Directory → AVIP Auth)
     if (d.kind === 'login') return reply(Object.assign({ ok: true }, authLogin_('sales', d)));
     if (d.kind === 'setPin') return reply(Object.assign({ ok: true }, authSetPin_('sales', d)));

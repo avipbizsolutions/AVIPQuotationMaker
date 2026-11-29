@@ -1,0 +1,4 @@
+{
+  "sheetEndpoint": "https://script.google.com/macros/s/AKfycbxXPEiWdbQhK-Zs5DYsYUUcYBSNY4DK1nuoQ4zctfh9Vjb7n8oowfSsvNiZo7FqFr-n9Q/exec",
+  "note": "sheetEndpoint: the Apps Script web app of the sales visit log sheet. The phones take their address from the price sheet (App Settings → visit_log_url); the script deploy and the ERP server use this one."
+}

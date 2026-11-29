@@ -1,0 +1,98 @@
+name: Deploy office script
+
+# Sends apps-script/Code.gs (and AuthClient.gs) to the Apps Script project of the
+# sales visit log sheet and updates the existing web-app deployment, so the URL in the app stays the same.
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   CLASPRC_JSON     the whole content of the .clasprc.json file made by "clasp login" (the same as in the Expense repository)
+#   SALES_SCRIPT_ID  Apps Script editor of the visit log sheet → Project Settings → Script ID
+# The deployment that is updated is the one in config.json (sheetEndpoint).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps-script/**"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = only list what is in the live project; deploy = send the code and update the deployment"
+        type: choice
+        options: [check, deploy]
+        default: check
+
+concurrency:
+  group: deploy-script
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      SCRIPT_ID: ${{ secrets.SALES_SCRIPT_ID }}
+      MODE: ${{ github.event_name == 'push' && 'deploy' || inputs.mode }}
+    steps:
+      - name: Secrets present?
+        id: ready
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::warning title=Office script not deployed::Add the secrets CLASPRC_JSON and SALES_SCRIPT_ID to turn this on."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok == 'true'
+        with:
+          node-version: "22"
+
+      - name: Install clasp and log in
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          npm install -g @google/clasp
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+
+      # The live project is the base: its manifest (web-app settings, permissions) and any
+      # other file in it are kept. Only Code, AuthClient and ErpBridge are replaced by the repository's.
+      - name: Fetch the live project
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          mkdir live && cd live
+          printf '{"scriptId":"%s","rootDir":"."}' "$SCRIPT_ID" > .clasp.json
+          clasp pull
+          echo "Files in the live project:"
+          ls -la
+          test -f appsscript.json || { echo "::error::The live project has no manifest (appsscript.json); nothing was changed."; exit 1; }
+          echo "Manifest:"; cat appsscript.json; echo
+          # without a "webapp" section an updated deployment would stop being a web app
+          grep -q '"webapp"' appsscript.json || { echo "::error::The manifest has no webapp section; nothing was changed."; exit 1; }
+
+      - name: Send the code and update the deployment
+        if: steps.ready.outputs.ok == 'true' && env.MODE == 'deploy'
+        run: |
+          cd live
+          rm -f Code.js Code.gs AuthClient.js AuthClient.gs ErpBridge.js ErpBridge.gs
+          cp ../apps-script/Code.gs ../apps-script/AuthClient.gs ../apps-script/ErpBridge.gs .
+          for f in Code.gs AuthClient.gs ErpBridge.gs; do node -e "new Function(require('fs').readFileSync('$f','utf8'))"; done
+          clasp push -f
+          # the deployment in use is the one in config.json, under sheetEndpoint (…/macros/s/<deployment id>/exec)
+          ID=$(sed -n 's#.*"sheetEndpoint"[^"]*"https://script.google.com/macros/s/\([^/"]*\)/exec".*#\1#p' ../config.json)
+          [ -n "$ID" ] || { echo "::error::config.json has no sheetEndpoint."; exit 1; }
+          clasp create-deployment -i "$ID" -d "GitHub ${GITHUB_SHA::7}" 2>&1 | tee deploy.log
+          if grep -qiE "invalid|error|not found|denied" deploy.log || ! grep -qE "@[0-9]+" deploy.log; then
+            echo "::error title=Deployment not updated::The code was sent, but the web-app deployment was not updated. See the log."
+            exit 1
+          fi
+          echo "Deployed apps-script/Code.gs at ${GITHUB_SHA::7}"
+
+      - name: Remove the login file
+        if: always()
+        run: rm -f "$HOME/.clasprc.json"
