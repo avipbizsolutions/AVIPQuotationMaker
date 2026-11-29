@@ -169,6 +169,20 @@ object VisitStore {
         return old.isNotEmpty()
     }
 
+    /**
+     * Visits a founder removed from the office dashboard: this phone deletes its own copy of them
+     * (with their PDFs and reminders) and drops anything still waiting to be sent for them.
+     * Returns true when something was removed.
+     */
+    fun applyDeleted(c: Context, numbers: Set<String>): Boolean {
+        if (numbers.isEmpty()) return false
+        val gone = all(c).filter { it.number in numbers }
+        if (gone.isEmpty()) return false
+        gone.forEach { delete(c, it) }
+        Remote.dropVisitUploads(c, gone.map { it.number }.toSet())
+        return true
+    }
+
     // ---- sharing ----
 
     fun uri(c: Context, file: File): Uri = FileProvider.getUriForFile(c, c.packageName + ".files", file)

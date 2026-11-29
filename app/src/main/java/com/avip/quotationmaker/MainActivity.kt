@@ -54,7 +54,17 @@ class MainActivity : AppCompatActivity() {
                 val user = o.optJSONObject("user") ?: return@onSuccess
                 val before = Officer.teamView(this@MainActivity) to Officer.role(this@MainActivity)
                 Officer.refresh(this@MainActivity, user)
-                if (before != (Officer.teamView(this@MainActivity) to Officer.role(this@MainActivity))) build()
+                var redraw = before != (Officer.teamView(this@MainActivity) to Officer.role(this@MainActivity))
+                // visits removed by a founder disappear from this phone too
+                val removed = o.optJSONArray("deletedVisits")
+                if (removed != null && removed.length() > 0) {
+                    val numbers = (0 until removed.length()).map { removed.optString(it).trim() }.filter { it.isNotBlank() }.toSet()
+                    if (VisitStore.applyDeleted(this@MainActivity, numbers)) {
+                        redraw = true
+                        Toast.makeText(this@MainActivity, L("Some visits were removed by the office"), Toast.LENGTH_LONG).show()
+                    }
+                }
+                if (redraw) build()
                 Remote.flushAsync(this@MainActivity)
             }
             val e = r.exceptionOrNull() as? RemoteException ?: return@launch // offline: keep working

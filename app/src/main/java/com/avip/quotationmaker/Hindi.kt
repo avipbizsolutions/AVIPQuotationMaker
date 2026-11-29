@@ -43,6 +43,7 @@ object Hindi {
         "Update required" to "Update ज़रूरी है",
         "Update now" to "अभी Update करें",
         "Visit records were reset by the office" to "Office ने visit records reset किए",
+        "Some visits were removed by the office" to "Office ने कुछ visits हटा दिए",
         "New Site Visit" to "नई Site Visit",
         "Survey  →  Pick system  →  Quotation PDF" to "Survey  →  System चुनें  →  Quotation PDF",
         "Follow-up calls due" to "Follow-up calls बाकी",

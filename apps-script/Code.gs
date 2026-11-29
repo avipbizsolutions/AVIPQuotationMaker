@@ -78,7 +78,8 @@ function doPost(e) {
     if (d.kind === 'login') return reply(Object.assign({ ok: true }, authLogin_('sales', d)));
     if (d.kind === 'setPin') return reply(Object.assign({ ok: true }, authSetPin_('sales', d)));
     const u = authUser_('sales', d, d.kind === 'me');
-    if (d.kind === 'me') return reply({ ok: true, user: u });
+    // "me" also carries the visits a founder removed, so each phone drops its own copy of them
+    if (d.kind === 'me') return reply({ ok: true, user: u, deletedVisits: deletedVisitNumbers() });
     // the executive is the logged-in person, whatever the phone sent
     d.officer = u.name;
     d.officerMobile = u.mobile;
@@ -229,6 +230,16 @@ function teamVisits(book, d) {
     return o;
   });
   return { ok: true, visits: visits };
+}
+
+/** Visit numbers removed by a founder from the ERP dashboard ("Deleted Visits" tab, column C). Newest 500. */
+function deletedVisitNumbers() {
+  try {
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Deleted Visits');
+    const n = sh ? sh.getLastRow() - 1 : 0;
+    if (n < 1) return [];
+    return sh.getRange(2, 3, n, 1).getValues().map(function (r) { return clean(r[0]); }).filter(String).slice(-500);
+  } catch (err) { return []; }
 }
 
 function last10(v) { return String(v == null ? '' : v).replace(/\D/g, '').slice(-10); }
