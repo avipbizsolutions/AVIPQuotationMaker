@@ -277,7 +277,7 @@ class LeadFormActivity : AppCompatActivity() {
             addView(label(tr("किसके लिए", "For")), lp().margins(context, b = 6))
             addView(chips(listOf("Home", "Shop / Commercial", "Institution"), lead.type) { lead.type = it })
             addView(label(tr("पैसा", "Payment")), lp().margins(context, t = 12, b = 6))
-            addView(chips(listOf("PM Surya Ghar", "Loan", "Cash"), lead.finance) { lead.finance = it })
+            addView(chips(Lead.PAYMENTS, lead.finance) { lead.finance = it })
             notes = field(this, "Note", lead.notes, tr("जैसे छत 1200 sq ft, शाम को घर पर", "e.g. roof 1200 sq ft, home in the evening"), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, R.drawable.ic_edit, 500) {}
         }, lp().margins(this, b = 12))
         if (Officer.teamView(this)) body.addView(card(14) {

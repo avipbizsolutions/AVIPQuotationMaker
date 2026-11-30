@@ -67,7 +67,7 @@ import kotlin.math.roundToInt
  * Site photo camera with the AVIP GPSCam features: live GPS + address, the stamp
  * burned into every photo (mini map with pin, address, lat/long, date/time, facing
  * direction, north arrow, customer and visit no.), GPS in the photo's EXIF, grid &
- * level, pinch / .5x–5x zoom, tap to focus, flash and HD/SD. Photos are saved into
+ * level, pinch / .5x–5x zoom, tap to focus, torch (flashlight), flash and HD/SD. Photos are saved into
  * the visit (and a copy in the phone gallery under Pictures/AVIP Solar Sales).
  * Stays open for several shots; "Done" returns them all.
  */
@@ -79,6 +79,8 @@ class GeoCamActivity : AppCompatActivity() {
         const val EXTRA_FILES = "files"
         const val EXTRA_LAT = "lat"
         const val EXTRA_LNG = "lng"
+        const val EXTRA_PLAIN = "plain"   // document photo (PAN, Aadhaar, bank proof): no GPS stamp, not copied to the gallery
+        const val EXTRA_PREFIX = "prefix" // file name prefix for a plain photo, e.g. "pan_"
         private const val PREFS = "geocam"
         private const val GALLERY_FOLDER = "AVIP Solar Sales"
     }
@@ -112,6 +114,10 @@ class GeoCamActivity : AppCompatActivity() {
     private var capture: ImageCapture? = null
     private var hd = true
     private var flash = false
+    private var torch = false // flashlight kept on while framing (dark rooms, meter boxes)
+    private lateinit var torchBtn: TextView
+    private val plain by lazy { intent.getBooleanExtra(EXTRA_PLAIN, false) }
+    private val prefix by lazy { (intent.getStringExtra(EXTRA_PREFIX) ?: "doc_").filter { it.isLetterOrDigit() || it == '_' } }
     private var busy = false
     private var lastZoom: Float? = null
     private val hideZoom = Runnable { zoomLabel.visibility = View.GONE }
@@ -184,11 +190,12 @@ class GeoCamActivity : AppCompatActivity() {
             addView(text("✕", 22f, Color.WHITE, bold = true) {
                 setPadding(dp(10), dp(4), dp(14), dp(4)); setOnClickListener { finishWithResult() }
             })
-            addView(text("Site photo · GPS stamped", 15f, Color.WHITE, bold = true), lp(0, WRAP, 1f))
+            addView(text(if (plain) "Document photo" else "Site photo · GPS stamped", 15f, Color.WHITE, bold = true) { maxLines = 1 }, lp(0, WRAP, 1f))
             gridBtn = chip("Grid") { applyGrid(grid.visibility != View.VISIBLE) }
+            torchBtn = chip("Torch") { setTorch(!torch) }
             flashBtn = chip("Flash") { flash = !flash; capture?.flashMode = flashMode(); paintChips() }
             hdBtn = chip("HD") { toggleHd() }
-            addView(gridBtn); addView(flashBtn); addView(hdBtn)
+            addView(gridBtn); addView(torchBtn); addView(flashBtn); addView(hdBtn)
         }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
         // bottom panel
@@ -255,6 +262,7 @@ class GeoCamActivity : AppCompatActivity() {
         }
         paint(gridBtn, grid.visibility == View.VISIBLE)
         paint(flashBtn, flash)
+        paint(torchBtn, torch)
         hdBtn.text = L(if (hd) "HD" else "SD")
         paint(hdBtn, hd)
         doneBtn.text = L(if (saved.isEmpty()) "Done" else "Done (${saved.size})")
@@ -277,6 +285,15 @@ class GeoCamActivity : AppCompatActivity() {
     }
 
     private fun flashMode() = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+
+    /** Flashlight on or off. Kept across a camera restart (HD/SD switch); off when the screen closes. */
+    private fun setTorch(on: Boolean) {
+        val cam = camera
+        if (cam == null || !cam.cameraInfo.hasFlashUnit()) { torch = false; paintChips(); if (on) toast("This phone has no flashlight on the back camera"); return }
+        torch = on
+        try { cam.cameraControl.enableTorch(on) } catch (_: Exception) { torch = false }
+        paintChips()
+    }
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -333,6 +350,7 @@ class GeoCamActivity : AppCompatActivity() {
             lastZoom = null
             camera?.cameraInfo?.zoomState?.observe(this) { onZoom(it) }
             keepZoom?.let { setZoom(it) }
+            if (torch) try { camera?.cameraControl?.enableTorch(true) } catch (_: Exception) {}
         } catch (e: Exception) {
             toast("Camera could not start: ${e.message ?: ""}")
         }
@@ -398,7 +416,7 @@ class GeoCamActivity : AppCompatActivity() {
         if (busy) return
         setBusy(true)
         val snap = Snapshot(current, place, Date(), heading.heading)
-        if (snap.loc == null) toast("No GPS fix yet — photo will have no location")
+        if (snap.loc == null && !plain) toast("No GPS fix yet — photo will have no location")
         cap.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val rotation = image.imageInfo.rotationDegrees
@@ -417,14 +435,16 @@ class GeoCamActivity : AppCompatActivity() {
             try {
                 val small = withContext(Dispatchers.IO) {
                     val photo = prepare(raw, rotation, maxDim)
-                    val map = snap.loc?.let { MapTiles.render(it.latitude, it.longitude, zoom = 17, sizePx = 512) }
-                    Stamp.draw(photo, map, snap.loc, snap.place, snap.time, snap.heading,
-                        extra = lines, brand = Catalog.settings["brand_name"].ifBlank { "AVIP Solar" })
-                    val name = "site_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(snap.time) + ".jpg"
+                    if (!plain) {
+                        val map = snap.loc?.let { MapTiles.render(it.latitude, it.longitude, zoom = 17, sizePx = 512) }
+                        Stamp.draw(photo, map, snap.loc, snap.place, snap.time, snap.heading,
+                            extra = lines, brand = Catalog.settings["brand_name"].ifBlank { "AVIP Solar" })
+                    }
+                    val name = (if (plain) prefix else "site_") + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(snap.time) + ".jpg"
                     val f = File(dir, name)
                     f.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, if (hd) 88 else 82, it) }
-                    writeExif(f, snap)
-                    copyToGallery(f, snap)
+                    // a document photo (PAN, Aadhaar, bank proof) carries no location and stays out of the phone gallery
+                    if (!plain) { writeExif(f, snap); copyToGallery(f, snap) }
                     saved += name
                     val t = Bitmap.createScaledBitmap(photo, 160, (160f * photo.height / photo.width).toInt(), true)
                     photo.recycle()

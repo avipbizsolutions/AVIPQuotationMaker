@@ -38,6 +38,23 @@ object Updater {
     fun canInstall(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
 
+    /**
+     * Version code of the latest release, read from the release page's redirect (…/releases/tag/v1.0.163).
+     * Light enough to ask every few minutes while the app is open. Null if offline. Blocking.
+     */
+    fun latestCode(): Long? = try {
+        val page = LATEST_RELEASE.replace("https://api.github.com/repos/", "https://github.com/")
+        val conn = URL(page).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
+        conn.requestMethod = "HEAD"
+        conn.setRequestProperty("User-Agent", "AVIP-Quotation-Maker")
+        conn.connectTimeout = 5000
+        conn.readTimeout = 5000
+        try { Regex("/tag/v?[0-9.]*?\\.([0-9]+)$").find(conn.getHeaderField("Location") ?: "")?.groupValues?.get(1)?.toLongOrNull() } finally { conn.disconnect() }
+    } catch (_: Exception) {
+        null
+    }
+
     /** Returns the latest published release, or null if offline / not found. */
     fun fetchLatest(): ReleaseInfo? = try {
         val conn = URL(LATEST_RELEASE).openConnection() as HttpURLConnection

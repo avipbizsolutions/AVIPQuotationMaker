@@ -65,7 +65,8 @@ class Lead(val id: String) {
         const val NEW = "New"; const val CALLED = "Called"; const val VISIT = "Visit booked"; const val QUOTED = "Quoted"
         const val NEGOTIATION = "Negotiation"; const val BOOKED = "Booked"; const val LOST = "Lost"
         val STAGES = listOf(NEW, CALLED, VISIT, QUOTED, NEGOTIATION, BOOKED, LOST)
-        val SOURCES = listOf("Facebook", "WhatsApp", "Call", "Referral", "Walk-in", "Website", "Patna list")
+        val SOURCES = listOf("Ad Campaign", "Cold Calling", "Referral", "Walk-in")
+        val PAYMENTS = listOf("Loan", "Cash", "Unknown")
         val LOST_REASONS = listOf("Price high", "Chose competitor", "No roof / shade", "Loan not possible", "Not now", "Wrong number", "Other")
 
         fun from(o: JSONObject) = Lead(o.optString("id")).apply {

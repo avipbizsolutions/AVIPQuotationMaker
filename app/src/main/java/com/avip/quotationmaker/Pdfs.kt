@@ -494,6 +494,58 @@ class Pdfs(private val context: Context) {
     // Site visit report
     // =====================================================================
 
+    /** One-page receipt for cash received from a customer. */
+    fun receipt(r: Receipt, out: File) {
+        start("${s["brand_name"]}  ·  ${s["phone"]}  ·  ${s["email"]}  ·  ${s["website"]}")
+        val date = Date(r.at)
+        letterhead("CASH RECEIPT", listOf("No: ${r.number}", "Date: ${dateFmt.format(date)}"), SimpleDateFormat("h:mm a", Locale.ENGLISH).format(date))
+        val top = y
+        var ly = top + 16f
+        canvas.drawText("RECEIVED WITH THANKS FROM", margin + 12f, ly, paint(7.5f, muted, true)); ly += 16f
+        ly = wrapText(r.name, margin + 12f, ly, width - 24f, paint(13f, ink, true), 15f)
+        listOf(if (r.mobile.isNotBlank()) "Mobile: ${r.mobile}" else "", r.address).filter { it.isNotBlank() }
+            .forEach { ly = wrapText(it, margin + 12f, ly, width - 24f, paint(9f), 12f) }
+        ly += 4f
+        canvas.drawRoundRect(RectF(margin, top, right, ly), 6f, 6f, stroke(rule))
+        y = ly + 14f
+
+        // amount box
+        val boxTop = y
+        canvas.drawRoundRect(RectF(margin, boxTop, right, boxTop + 62f), 8f, 8f, fill(brandLight))
+        canvas.drawText("AMOUNT RECEIVED IN CASH", margin + 12f, boxTop + 17f, paint(7.5f, muted, true))
+        canvas.drawText(Fmt.inr(r.amount), margin + 12f, boxTop + 42f, paint(22f, brandDark, true))
+        var wy = boxTop + 22f
+        wrap(Fmt.words(r.amount), width / 2f - 20f, paint(9.5f, ink, true)).forEach { canvas.drawText(it, margin + width / 2f, wy + 8f, paint(9.5f, ink, true)); wy += 12.5f }
+        y = boxTop + 62f + 14f
+
+        grid(listOf(
+            "Received towards" to r.towards.ifBlank { "-" },
+            "Quotation / visit no." to r.visitNo.ifBlank { "-" },
+            "Payment mode" to "Cash",
+            "Received by" to listOf(r.by, r.byRole.takeIf { it.isNotBlank() }?.let { "($it)" } ?: "", r.byMobile).filter { it.isNotBlank() }.joinToString(" "),
+        ))
+        if (r.remarks.isNotBlank()) textSection("Remarks", listOf(r.remarks))
+        textSection("Note", listOf(
+            "This receipt is for cash received as stated above. Keep it safely and quote the receipt number in any query.",
+            "The amount is adjusted against the price of the system as per the quotation. Refund, if any, is as per the terms of the quotation.",
+            "To confirm this receipt, call ${s["phone"]}.",
+        ))
+
+        need(90f)
+        y += 14f
+        val w = (width - 40f) / 2
+        canvas.drawLine(margin, y + 54f, margin + w, y + 54f, stroke(ink, 0.6f))
+        canvas.drawText("Customer's signature", margin, y + 66f, paint(8.5f, ink, true))
+        canvas.drawText(r.name, margin, y + 77f, paint(8f, muted))
+        val ox = right - w
+        canvas.drawText("For ${s["company_name"]}", ox, y + 14f, paint(8.5f, ink, true))
+        canvas.drawLine(ox, y + 54f, right, y + 54f, stroke(ink, 0.6f))
+        canvas.drawText("Received by", ox, y + 66f, paint(8.5f, ink, true))
+        canvas.drawText(listOf(r.by, r.byMobile).filter { it.isNotBlank() }.joinToString("  ·  "), ox, y + 77f, paint(8f, muted))
+        y += 90f
+        finish(out)
+    }
+
     fun siteReport(v: Visit, out: File) {
         val p = v.pkg
         start("${s["company_name"]}  ·  Site visit ${v.number}")

@@ -174,6 +174,8 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startActivity(Intent(context, VisitActivity::class.java)) }
         }, lp().margins(this, b = 14))
 
+        receiptsRow()?.let { inner.addView(it, lp().margins(this, b = 14)) }
+
         // Stats (only the logged-in user's own visits)
         val visits = VisitStore.mine(this)
         val dayStart = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
@@ -260,6 +262,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** "Cash Receipts" row: for those who make receipts (own list) and for founders (every receipt, can delete). */
+    private fun receiptsRow(): View? {
+        val all = ReceiptStore.seesAll(this)
+        if (!all && !ReceiptStore.canMake(this)) return null
+        val n = ReceiptStore.all(this).size
+        return horizontal {
+            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            foreground = context.ripple()
+            gravity = Gravity.CENTER_VERTICAL
+            addView(badge(R.drawable.ic_rupee, 0xFF2E7D32.toInt(), 42, square = true))
+            addView(vertical {
+                addView(text(if (all) "Cash Receipts" else "Cash Receipt", 15.5f, Ui.TEXT, bold = true))
+                addView(text(if (all) "Every receipt made by the team" else if (n > 0) "$n made · make a new one" else "Give a customer a receipt for cash", 12f, Ui.MUTED))
+            }, lp(0, WRAP, 1f).margins(context, l = 12))
+            addView(text("›", 28f, Ui.BRAND, bold = true))
+            setOnClickListener {
+                startActivity(Intent(context, if (all || n > 0) ReceiptsActivity::class.java else ReceiptFormActivity::class.java))
+            }
+        }
+    }
+
     /** Home for Sales App Role "Backend Team": enter leads, see what was entered, read every customer's quotation. */
     private fun backendHome(inner: LinearLayout) {
         fun tile(title: String, sub: String, iconRes: Int, tint: Int, open: () -> Unit) = horizontal {
@@ -291,7 +315,8 @@ class MainActivity : AppCompatActivity() {
         inner.addView(tile("My quotations", if (quotes > 0) "$quotes made from the Price List" else "Make one from the Price List below (Quote button)", R.drawable.ic_history, 0xFF6A1B9A.toInt()) {
             if (quotes > 0) startActivity(Intent(this, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true))
             else startActivity(Intent(this, PriceListActivity::class.java))
-        }, lp().margins(this, b = 16))
+        }, lp().margins(this, b = 10))
+        receiptsRow()?.let { inner.addView(it, lp().margins(this, b = 16)) }
         inner.addView(horizontal {
             addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {
                 startActivity(Intent(context, PriceListActivity::class.java))
@@ -335,7 +360,8 @@ class MainActivity : AppCompatActivity() {
         }, lp().margins(this, b = 10))
         inner.addView(tile("Day Route Report", tr("हर executive का दिन का route — सिर्फ founders", "Each executive's day route — founders only"), R.drawable.ic_location, 0xFF6A1B9A.toInt()) {
             startActivity(Intent(this, RouteReportActivity::class.java))
-        }, lp().margins(this, b = 16))
+        }, lp().margins(this, b = 10))
+        receiptsRow()?.let { inner.addView(it, lp().margins(this, b = 16)) }
 
         inner.addView(horizontal {
             addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {

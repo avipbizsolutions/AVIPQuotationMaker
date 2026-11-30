@@ -34,6 +34,7 @@
     </queries>
 
     <application
+        android:name=".SalesApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -66,6 +67,8 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PriceListActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ReceiptFormActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ReceiptsActivity" android:exported="false" />
         <activity android:name=".QuoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".TeamVisitsActivity" android:exported="false" />
         <activity

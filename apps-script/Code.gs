@@ -92,6 +92,7 @@ function doPost(e) {
     if (d.kind === 'leadCheck') return reply(leadCheck(SpreadsheetApp.getActiveSpreadsheet(), u, d));
     if (d.kind === 'routeReport') return reply(routeReport(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // founders only, read only
     if (d.kind === 'docs') return reply(listDocs()); // field documents from the shared Drive folder, read only
+    if (d.kind === 'receipts') return reply(receiptsFor(SpreadsheetApp.getActiveSpreadsheet(), u)); // cash receipts, read only
     lock.waitLock(20000);
     const book = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -101,6 +102,11 @@ function doPost(e) {
     else if (d.kind === 'officer') saveOfficer(book, d);
     else if (d.kind === 'leadSave') return reply(Object.assign({ ok: true }, saveLead(book, u, d.lead || {})));
     else if (d.kind === 'routePing') return reply(Object.assign({ ok: true }, routePing(book, u, d)));
+    else if (d.kind === 'receipt') saveReceipt(book, u, d);
+    else if (d.kind === 'receiptDelete') {
+      if (!isFounder(u)) throw new Error('Only a founder can delete a receipt.');
+      removeReceipt(book, d.number, u.name);
+    }
     else return reply({ ok: false, error: 'unknown kind' });
     return reply({ ok: true });
   } catch (err) {
@@ -571,6 +577,69 @@ function stageFromVisit(book, d) {
   if (next !== cur) t.sh.getRange(hit.row, c('Stage')).setValue(next);
   if (clean(d.number)) t.sh.getRange(hit.row, c('Visit No')).setValue(clean(d.number));
   t.sh.getRange(hit.row, c('Updated')).setValue(new Date());
+}
+
+
+// ---------------------------------------------------------------- cash receipts
+
+const RECEIPT_HEADERS = ['Received', 'Receipt No', 'Date', 'Customer', 'Mobile', 'Address', 'Amount', 'Towards', 'Visit No', 'Remarks',
+  'Received By', 'Receiver Mobile', 'Receiver Role', 'App Version'];
+const RECEIPT_ROLES = ['Franchisee', 'Manager', 'Backend Team'];
+function receiptSheet(book) { return tab(book, 'Receipts', RECEIPT_HEADERS); }
+function RC(h) { return RECEIPT_HEADERS.indexOf(h) + 1; }
+
+/**
+ * A receipt for cash taken from a customer, made by a Franchisee, a Manager or the Backend Team.
+ * It is written once: the same number sent again (the phone's queue may repeat) changes nothing,
+ * and nobody but a founder can remove it.
+ */
+function saveReceipt(book, u, d) {
+  if (RECEIPT_ROLES.indexOf(clean(u.role)) < 0) throw new Error('Cash receipts are made by a Franchisee, a Manager or the Backend Team.');
+  const no = clean(d.number, 40);
+  if (!/^RC-[0-9A-Za-z-]+$/.test(no)) throw new Error('Receipt number missing. Update the app.');
+  const amount = Math.round(Number(d.amount) || 0);
+  if (clean(d.name).length < 2) throw new Error('Customer name is missing.');
+  if (!(amount >= 1 && amount < 200000)) throw new Error('The amount is not valid for a cash receipt.');
+  const sh = receiptSheet(book);
+  const last = sh.getLastRow();
+  if (last > 1 && sh.getRange(2, RC('Receipt No'), last - 1, 1).getValues().some(function (r) { return clean(r[0]) === no; })) return;
+  const at = Number(d.at) > 0 ? new Date(Number(d.at)) : new Date();
+  sh.appendRow([new Date(), no, at, clean(d.name, 100), "'" + last10(d.mobile), clean(d.address, 300), amount, clean(d.towards, 60), clean(d.visitNo, 40),
+    clean(d.remarks, 300), u.name, "'" + last10(u.mobile), clean(u.role), clean(d.appVersion, 20)]);
+}
+
+function receiptOut(r) {
+  const c = function (h) { return r[RC(h) - 1]; };
+  return { number: clean(c('Receipt No')), at: ms(c('Date')) || ms(c('Received')), name: clean(c('Customer')), mobile: clean(c('Mobile')), address: clean(c('Address')),
+    amount: Number(c('Amount')) || 0, towards: clean(c('Towards')), visitNo: clean(c('Visit No')), remarks: clean(c('Remarks')),
+    by: clean(c('Received By')), byMobile: clean(c('Receiver Mobile')), byRole: clean(c('Receiver Role')) };
+}
+
+/** A founder gets every receipt; everyone else the ones they made. Newest first. */
+function receiptsFor(book, u) {
+  const sh = receiptSheet(book);
+  const last = sh.getLastRow();
+  const rows = last > 1 ? sh.getRange(2, 1, last - 1, RECEIPT_HEADERS.length).getValues() : [];
+  const all = isFounder(u);
+  const list = rows.filter(function (r) { return clean(r[RC('Receipt No') - 1]); }).map(receiptOut)
+    .filter(function (x) { return all || sameMobile(x.byMobile, u.mobile); });
+  return { ok: true, receipts: list.slice(-1000).reverse(), all: all };
+}
+
+/** Founders only (checked by the caller). The receipt leaves the list; a line stays in "Deleted Receipts". */
+function removeReceipt(book, number, by) {
+  const sh = receiptSheet(book);
+  const last = sh.getLastRow();
+  const no = clean(number);
+  const ids = last > 1 ? sh.getRange(2, RC('Receipt No'), last - 1, 1).getValues().map(function (r) { return clean(r[0]); }) : [];
+  const i = ids.indexOf(no);
+  if (!no || i < 0) throw new Error('This receipt is not there any more.');
+  const row = sh.getRange(i + 2, 1, 1, RECEIPT_HEADERS.length).getValues()[0];
+  const log = tab(book, 'Deleted Receipts', ['Deleted On', 'Deleted By'].concat(RECEIPT_HEADERS));
+  row[RC('Mobile') - 1] = "'" + clean(row[RC('Mobile') - 1]); row[RC('Receiver Mobile') - 1] = "'" + clean(row[RC('Receiver Mobile') - 1]);
+  log.appendRow([new Date(), clean(by)].concat(row));
+  sh.deleteRow(i + 2);
+  return receiptOut(row);
 }
 
 

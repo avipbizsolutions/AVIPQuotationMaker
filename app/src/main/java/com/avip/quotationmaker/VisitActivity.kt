@@ -684,10 +684,12 @@ class VisitActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this).setTitle(when (target) { "pan" -> "Attach PAN card"; "aadhaar" -> "Attach Aadhaar (front / back)"; else -> "Add bank proof photo" })
             .setItems(arrayOf("Take photo with camera", "Choose from gallery")) { _, which ->
-                if (which == 0) withCamera {
-                    val f = VisitStore.file(this, v, (if (bank) target + "_" else "photo_") + "${System.currentTimeMillis()}.jpg")
-                    pendingPhoto = f
-                    try { takePhoto.launch(VisitStore.uri(this, f)) } catch (_: Exception) { toast("Camera not available") }
+                if (which == 0) {
+                    // the app's own camera (torch, flash, zoom), without the GPS stamp
+                    geoCam.launch(Intent(this, GeoCamActivity::class.java)
+                        .putExtra(GeoCamActivity.EXTRA_DIR, VisitStore.dir(this, v.number).absolutePath)
+                        .putExtra(GeoCamActivity.EXTRA_PLAIN, true)
+                        .putExtra(GeoCamActivity.EXTRA_PREFIX, target + "_"))
                 } else pickPhoto.launch("image/*")
             }.show()
     }
@@ -710,9 +712,10 @@ class VisitActivity : AppCompatActivity() {
     private val geoCam = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data ?: return@registerForActivityResult
         val files = data.getStringArrayListExtra(GeoCamActivity.EXTRA_FILES) ?: arrayListOf()
-        val target = if (photoTarget == "customer") v.customerPhotos else v.photos
+        val docs = photoTarget != "customer" && photoTarget != "site" // PAN, Aadhaar or bank proof, taken without the stamp
+        val target = if (photoTarget == "customer") v.customerPhotos else if (docs) photoList() else v.photos
         target.addAll(files.filter { it !in target })
-        if (!v.hasLocation && data.hasExtra(GeoCamActivity.EXTRA_LAT)) {
+        if (!docs && !v.hasLocation && data.hasExtra(GeoCamActivity.EXTRA_LAT)) {
             v.lat = data.getDoubleExtra(GeoCamActivity.EXTRA_LAT, 0.0)
             v.lng = data.getDoubleExtra(GeoCamActivity.EXTRA_LNG, 0.0)
         }

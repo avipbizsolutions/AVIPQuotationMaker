@@ -269,6 +269,12 @@ object Remote {
         flushAsync(c)
     }
 
+    /** Numbers of the cash receipts still waiting in the upload queue. */
+    fun waitingReceipts(c: Context): Set<String> = try {
+        val arr = JSONArray(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pending", "[]") ?: "[]")
+        (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("kind") == "receipt" }.map { it.optString("number") }.toSet()
+    } catch (_: Exception) { emptySet() }
+
     private val day = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH) // ISO: the script turns it into a real date
 
     fun visitSummary(c: Context, v: Visit): JSONObject {
