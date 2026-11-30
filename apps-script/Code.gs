@@ -584,17 +584,17 @@ function stageFromVisit(book, d) {
 
 const RECEIPT_HEADERS = ['Received', 'Receipt No', 'Date', 'Customer', 'Mobile', 'Address', 'Amount', 'Towards', 'Visit No', 'Remarks',
   'Received By', 'Receiver Mobile', 'Receiver Role', 'App Version'];
-const RECEIPT_ROLES = ['Franchisee', 'Manager', 'Backend Team'];
+const RECEIPT_ROLES = ['Franchisee', 'Manager', 'Backend Team', 'Founder'];
 function receiptSheet(book) { return tab(book, 'Receipts', RECEIPT_HEADERS); }
 function RC(h) { return RECEIPT_HEADERS.indexOf(h) + 1; }
 
 /**
- * A receipt for cash taken from a customer, made by a Franchisee, a Manager or the Backend Team.
+ * A receipt for cash taken from a customer, made by a Franchisee, a Manager, the Backend Team or a Founder.
  * It is written once: the same number sent again (the phone's queue may repeat) changes nothing,
  * and nobody but a founder can remove it.
  */
 function saveReceipt(book, u, d) {
-  if (RECEIPT_ROLES.indexOf(clean(u.role)) < 0) throw new Error('Cash receipts are made by a Franchisee, a Manager or the Backend Team.');
+  if (RECEIPT_ROLES.indexOf(clean(u.role)) < 0) throw new Error('Cash receipts are made by a Franchisee, a Manager, the Backend Team or a Founder.');
   const no = clean(d.number, 40);
   if (!/^RC-[0-9A-Za-z-]+$/.test(no)) throw new Error('Receipt number missing. Update the app.');
   const amount = Math.round(Number(d.amount) || 0);

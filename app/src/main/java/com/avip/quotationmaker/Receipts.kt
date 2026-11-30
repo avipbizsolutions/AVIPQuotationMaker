@@ -51,7 +51,7 @@ object ReceiptStore {
     private const val PREFS = "receipts"
 
     /** Who may make a cash receipt. */
-    fun canMake(c: Context) = Officer.role(c) in listOf("Franchisee", "Manager", "Backend Team")
+    fun canMake(c: Context) = Officer.role(c) in listOf("Franchisee", "Manager", "Backend Team", "Founder")
     /** Who sees every receipt and may delete one: the founders. */
     fun seesAll(c: Context) = Officer.founder(c)
 

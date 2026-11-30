@@ -269,7 +269,8 @@ class MainActivity : AppCompatActivity() {
     private fun receiptShortcut(): Triple<Int, String, () -> Unit>? {
         if (!ReceiptStore.canMake(this)) return null
         return Triple(R.drawable.ic_rupee, "Receipt") {
-            go(if (ReceiptStore.all(this).isNotEmpty()) ReceiptsActivity::class.java else ReceiptFormActivity::class.java)
+            // a founder's list is everyone's receipts (it is in the bottom bar), so the button goes straight to a new one
+            go(if (!Officer.founderOnly(this) && ReceiptStore.all(this).isNotEmpty()) ReceiptsActivity::class.java else ReceiptFormActivity::class.java)
         }
     }
 
@@ -424,10 +425,11 @@ class MainActivity : AppCompatActivity() {
         add(heading(tr("आपके लिए", "Needs you")), 8)
         add(if (waiting.isEmpty()) quiet(tr("अभी कुछ बाकी नहीं।", "Nothing is waiting for you.")) else lines(waiting))
 
-        add(shortcuts(listOf(
-            Triple(R.drawable.ic_tag, "Price list") { go(PriceListActivity::class.java) },
+        add(shortcuts(listOfNotNull(
+            Triple(R.drawable.ic_pdf, "Quote") { go(PriceListActivity::class.java) },
+            receiptShortcut(),
             Triple(R.drawable.ic_folder, "Documents") { go(DocumentsActivity::class.java) },
-            Triple(R.drawable.ic_location, tr("Day route", "Day routes")) { go(RouteReportActivity::class.java) },
+            Triple(R.drawable.ic_location, tr("Day route", "Routes")) { go(RouteReportActivity::class.java) },
         )))
     }
 
