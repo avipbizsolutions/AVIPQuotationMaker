@@ -33,6 +33,7 @@ fun Activity.visitRow(v: Visit, onChanged: () -> Unit = {}): View = card(14) {
                 !v.isQuoted -> tag("DRAFT", Ui.SUN, Ui.TEXT)
                 v.leadStatus == "Converted" -> tag("CONVERTED", 0xFF2E7D32.toInt())
                 v.leadStatus == "Lost" -> tag("LOST", Ui.MUTED)
+                v.quick -> tag("QUOTE ONLY", Ui.BLUE)
                 else -> tag("QUOTED", Ui.BRAND)
             }
             addView(t, lp(WRAP, WRAP).margins(context, t = 4))
@@ -68,15 +69,18 @@ fun Activity.visitRow(v: Visit, onChanged: () -> Unit = {}): View = card(14) {
         }, lp().margins(context, t = 10))
     }
     setOnClickListener {
-        startActivity(Intent(context, VisitActivity::class.java).putExtra(VisitActivity.EXTRA_NUMBER, v.number))
+        // a price-list quotation opens its own short screen; a site visit opens the full visit
+        if (v.quick) startActivity(Intent(context, QuoteActivity::class.java).putExtra(QuoteActivity.EXTRA_NUMBER, v.number))
+        else startActivity(Intent(context, VisitActivity::class.java).putExtra(VisitActivity.EXTRA_NUMBER, v.number))
     }
 }
 
 /**
  * Big picture card for a ready system: tier colour band, capacity, panels, inverter,
  * battery, warranties and price. [selected] draws a thick border and a tick.
+ * [onQuote] adds a "Quote" button under the price (Price List).
  */
-fun Activity.packageCard(p: SystemPackage, selected: Boolean, recommended: Boolean, onClick: () -> Unit): View {
+fun Activity.packageCard(p: SystemPackage, selected: Boolean, recommended: Boolean, onQuote: (() -> Unit)? = null, onClick: () -> Unit): View {
     val tier = Ui.tierColor(p.tier)
     val outer = vertical {
         background = rounded(Color.WHITE, dpf(18f), if (selected) Ui.BRAND else Ui.LINE, dp(if (selected) 3 else 1))
@@ -126,6 +130,8 @@ fun Activity.packageCard(p: SystemPackage, selected: Boolean, recommended: Boole
             addView(text(Fmt.inr(sub), 16f, 0xFF2E7D32.toInt(), bold = true) { setSingleLine() }, lp(WRAP, WRAP))
         }, lp(WRAP, WRAP))
     })
+    // Price List: a quotation for this system without a site visit
+    if (onQuote != null) body.addView(pillButton("Quote", Ui.SUN, Ui.TEXT, heightDp = 46, iconRes = R.drawable.ic_plus) { onQuote() }, lp().margins(this, t = 12))
     outer.addView(body)
     return outer
 }

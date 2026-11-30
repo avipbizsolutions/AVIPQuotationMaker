@@ -178,8 +178,9 @@ class MainActivity : AppCompatActivity() {
         val dayStart = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
         val monthStart = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
         // a visit counts once the site visit is submitted (quotation created)
-        val today = visits.count { it.isQuoted && it.quotedAt >= dayStart }
-        val monthQuotes = visits.filter { it.isQuoted && it.quotedAt >= monthStart }
+        // (a quotation made from the Price List is not a site visit)
+        val today = visits.count { it.isQuoted && !it.quick && it.quotedAt >= dayStart }
+        val monthQuotes = visits.filter { it.isQuoted && !it.quick && it.quotedAt >= monthStart }
         val due = visits.filter { it.followUpDue }.sortedBy { it.followUpAt }
         inner.addView(horizontal {
             addView(stat("$today", "Visits today", Ui.BRAND), lp(0, WRAP, 1f).margins(context, r = 8))
@@ -293,6 +294,12 @@ class MainActivity : AppCompatActivity() {
             addView(shortcut("Documents", tr("Brochure, rate card, forms", "Brochures, rate card, forms"), R.drawable.ic_grid, 0xFF0E6B3A.toInt()) {
                 startActivity(Intent(context, DocumentsActivity::class.java))
             }, lp(0, WRAP, 1f))
+        }, lp().margins(this, b = 14))
+
+        // quotations the founder made from the Price List
+        val quotes = VisitStore.mine(this).count { it.quick }
+        if (quotes > 0) inner.addView(tile("My quotations", "$quotes made from the Price List", R.drawable.ic_history, 0xFF6A1B9A.toInt()) {
+            startActivity(Intent(this, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true))
         }, lp().margins(this, b = 14))
 
         val note = Catalog.settings["announcement"]

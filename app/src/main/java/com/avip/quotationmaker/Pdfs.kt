@@ -725,7 +725,7 @@ class Pdfs(private val context: Context) {
         val ox = right - w
         canvas.drawText("For ${s["company_name"]}", ox, y + 14f, paint(8.5f, ink, true))
         canvas.drawLine(ox, y + 54f, right, y + 54f, stroke(ink, 0.6f))
-        canvas.drawText("Visiting Officer", ox, y + 66f, paint(8.5f, ink, true))
+        canvas.drawText(if (v.quick) "Sales Executive" else "Visiting Officer", ox, y + 66f, paint(8.5f, ink, true))
         canvas.drawText("${v.officerName}  ·  ${v.officerMobile}", ox, y + 77f, paint(8f, muted))
         y += 90f
     }

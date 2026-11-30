@@ -10,7 +10,10 @@ import androidx.appcompat.app.AppCompatActivity
 /** All saved site visits, searchable, with Draft / Quoted filter. Long-press to delete. */
 class HistoryActivity : AppCompatActivity() {
 
+    companion object { const val EXTRA_QUOTES = "quotesOnly" } // only the quotations made from the Price List
+
     private lateinit var list: LinearLayout
+    private var quotesOnly = false
     private var query = ""
     private var filter = ""
 
@@ -18,7 +21,8 @@ class HistoryActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         val root = vertical { setBackgroundColor(Ui.BG) }
-        root.addView(topBar("All visits", "Tap to open · long-press to delete"))
+        quotesOnly = intent.getBooleanExtra(EXTRA_QUOTES, false)
+        root.addView(topBar(if (quotesOnly) "My quotations" else "All visits", if (quotesOnly) "Made from the Price List · tap to open" else "Tap to open · long-press to delete"))
         val head = vertical { setPadding(dp(16), dp(12), dp(16), dp(4)) }
         head.addView(input("Search name, mobile, number, place").apply {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
@@ -38,7 +42,7 @@ class HistoryActivity : AppCompatActivity() {
     private fun fill() {
         list.removeAllViews()
         val items = VisitStore.mine(this).filter { v ->
-            when (filter) {
+            (!quotesOnly || v.quick) && when (filter) {
                 "Follow-up due" -> v.followUpDue
                 "Draft" -> !v.isQuoted
                 "Quoted" -> v.isQuoted && v.leadStatus == "Open"
