@@ -182,7 +182,8 @@ class ReceiptsActivity : AppCompatActivity() {
         val all = ReceiptStore.seesAll(this)
         if (!all && !ReceiptStore.canMake(this)) { finish(); return }
         val root = vertical { setBackgroundColor(Ui.BG) }
-        root.addView(topBar("Cash Receipts", if (all) "Every receipt · founders can delete" else "Receipts you made", right = listOf(barButton(R.drawable.ic_refresh) { load() })))
+        val tab = navTab()
+        root.addView(topBar("Cash Receipts", if (all) "Every receipt · founders can delete" else "Receipts you made", showBack = tab == null, right = listOf(barButton(R.drawable.ic_refresh) { load() })))
         list = vertical { setPadding(dp(16), dp(12), dp(16), dp(24)) }
         root.addView(ScrollView(this).apply { addView(list) }, lp(MATCH, 0, 1f))
         if (ReceiptStore.canMake(this)) root.addView(vertical {
@@ -191,6 +192,7 @@ class ReceiptsActivity : AppCompatActivity() {
                 startActivity(Intent(this@ReceiptsActivity, ReceiptFormActivity::class.java))
             })
         })
+        if (tab != null) root.addView(bottomNav(tab))
         setContentView(root)
         intent.getStringExtra(EXTRA_OPEN)?.let { no -> ReceiptStore.all(this).firstOrNull { it.number == no }?.let { actions(it) } }
     }

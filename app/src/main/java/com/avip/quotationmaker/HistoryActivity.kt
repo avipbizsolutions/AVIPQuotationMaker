@@ -22,7 +22,8 @@ class HistoryActivity : AppCompatActivity() {
         Lang.load(this)
         val root = vertical { setBackgroundColor(Ui.BG) }
         quotesOnly = intent.getBooleanExtra(EXTRA_QUOTES, false)
-        root.addView(topBar(if (quotesOnly) "My quotations" else "All visits", if (quotesOnly) "Made from the Price List · tap to open" else "Tap to open · long-press to delete"))
+        val tab = navTab()
+        root.addView(topBar(if (quotesOnly) "My quotations" else "All visits", if (quotesOnly) "Made from the Price List · tap to open" else "Tap to open · long-press to delete", showBack = tab == null))
         val head = vertical { setPadding(dp(16), dp(12), dp(16), dp(4)) }
         head.addView(input("Search name, mobile, number, place").apply {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
@@ -34,6 +35,7 @@ class HistoryActivity : AppCompatActivity() {
         root.addView(head)
         list = vertical { setPadding(dp(16), dp(8), dp(16), dp(24)) }
         root.addView(ScrollView(this).apply { addView(list) }, lp(MATCH, 0, 1f))
+        if (tab != null) root.addView(bottomNav(tab))
         setContentView(root)
     }
 

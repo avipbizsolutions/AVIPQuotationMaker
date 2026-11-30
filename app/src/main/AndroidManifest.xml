@@ -69,6 +69,7 @@
         <activity android:name=".PriceListActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ReceiptFormActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ReceiptsActivity" android:exported="false" />
+        <activity android:name=".MoreActivity" android:exported="false" />
         <activity android:name=".QuoteActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".TeamVisitsActivity" android:exported="false" />
         <activity

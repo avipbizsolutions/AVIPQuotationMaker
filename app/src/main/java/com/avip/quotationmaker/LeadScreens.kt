@@ -31,10 +31,10 @@ import java.util.Locale
 private fun Activity.toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
 /** Screen with the green top bar, a scrolling body and an optional fixed bottom bar. Returns the body. */
-fun Activity.leadScreen(title: String, sub: String?, right: List<View> = emptyList(), bottom: View? = null): LinearLayout {
+fun Activity.leadScreen(title: String, sub: String?, right: List<View> = emptyList(), bottom: View? = null, tab: String? = null): LinearLayout {
     val body = vertical { setPadding(dp(16), dp(12), dp(16), dp(24)) }
     val root = vertical { setBackgroundColor(Ui.BG) }
-    root.addView(topBar(title, sub, right = right))
+    root.addView(topBar(title, sub, showBack = tab == null, right = right))
     root.addView(ScrollView(this).apply { isFillViewport = true; addView(body) }, lp(MATCH, 0, 1f))
     if (bottom != null) root.addView(vertical {
         setBackgroundColor(Color.WHITE)
@@ -42,6 +42,7 @@ fun Activity.leadScreen(title: String, sub: String?, right: List<View> = emptyLi
         setPadding(dp(16), dp(10), dp(16), dp(14))
         addView(bottom, lp())
     }, lp())
+    if (tab != null) root.addView(bottomNav(tab))
     setContentView(root)
     return body
 }
@@ -149,7 +150,7 @@ class LeadsActivity : AppCompatActivity() {
             right = listOf(barButton(R.drawable.ic_refresh) { refresh(true) }),
             bottom = pillButton(tr("नई Lead", "New lead"), Ui.SUN, Ui.TEXT, heightDp = 52, iconRes = R.drawable.ic_plus) {
                 startActivity(Intent(this, LeadFormActivity::class.java).putExtra(LeadFormActivity.EXTRA_BOOK, pick))
-            })
+            }, tab = navTab())
         val search = input(tr("नाम / mobile / area खोजें", "Search name / mobile / area"))
         search.onChange { query = it.trim().lowercase(); render() }
         body.addView(search, lp())
@@ -746,7 +747,7 @@ class TeamLeadsActivity : AppCompatActivity() {
                 addView(pillButton(tr("नई Lead", "New lead"), Ui.SUN, Ui.TEXT, heightDp = 52, iconRes = R.drawable.ic_plus) {
                     startActivity(Intent(this@TeamLeadsActivity, LeadFormActivity::class.java))
                 }, lp(0, WRAP, 1f))
-            })
+            }, tab = navTab())
     }
 
     override fun onResume() { super.onResume(); render(); refresh() }

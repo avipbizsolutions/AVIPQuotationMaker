@@ -20,9 +20,11 @@ class PriceListActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         val root = vertical { setBackgroundColor(Ui.BG) }
-        root.addView(topBar("Price List", "Prices include GST"))
+        val tab = navTab()
+        root.addView(topBar("Price List", "Prices include GST", showBack = tab == null))
         body = vertical { setPadding(dp(16), dp(14), dp(16), dp(24)) }
         root.addView(ScrollView(this).apply { addView(body) }, lp(MATCH, 0, 1f))
+        if (tab != null) root.addView(bottomNav(tab))
         setContentView(root)
     }
 

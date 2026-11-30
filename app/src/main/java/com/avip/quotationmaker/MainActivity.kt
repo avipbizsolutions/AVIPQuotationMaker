@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -19,10 +18,13 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-/** Home: one big "New Site Visit" button, quick stats, price list and recent visits. */
+/** Home: what needs doing today, one main button, a few shortcuts and the bottom bar. Lists live behind the bar. */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
+    private lateinit var top: LinearLayout
+    private lateinit var bar: LinearLayout
+    private var founderMonth = true // founder home: this month (or today)
 
     private val locPerms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (RouteLog.locationGranted(this)) { askBackgroundLocation(); RouteLog.ensure(this) }
@@ -33,8 +35,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         val root = vertical { setBackgroundColor(Ui.BG) }
+        top = vertical { }
+        root.addView(top)
         content = vertical(16)
         root.addView(ScrollView(this).apply { addView(content) }, lp(MATCH, 0, 1f))
+        bar = vertical { }
+        root.addView(bar)
         setContentView(root)
         checkUpdateInBackground()
         checkAccess()
@@ -141,407 +147,347 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun build() {
+        top.removeAllViews(); top.addView(hero())
+        bar.removeAllViews(); bar.addView(bottomNav("home"))
         content.removeAllViews()
-        content.setPadding(0, 0, 0, dp(24))
-        content.addView(hero())
-
-        val inner = vertical { setPadding(dp(16), 0, dp(16), 0) }
-        content.addView(inner)
-        if (Officer.founderOnly(this)) { founderHome(inner); return }
-        if (Officer.backend(this)) { backendHome(inner); return }
-
-        // Main actions: a new lead, a visit to book, a site visit
-        inner.addView(horizontal {
-            addView(pillButton(tr("नई Lead", "New lead"), Ui.SUN, Ui.TEXT, heightDp = 54, iconRes = R.drawable.ic_plus) {
-                startActivity(Intent(context, LeadFormActivity::class.java))
-            }, lp(0, WRAP, 1f).margins(context, r = 8))
-            addView(pillButton(tr("Visit book", "Book visit"), Ui.BRAND, heightDp = 54, iconRes = R.drawable.ic_history) {
-                startActivity(Intent(context, LeadsActivity::class.java).putExtra(LeadsActivity.EXTRA_PICK, true))
-            }, lp(0, WRAP, 1f))
-        }, lp().margins(this, t = 16, b = 12))
-        leadsSection(inner)
-        inner.addView(horizontal {
-            background = gradient(dpf(18f), Ui.SUN, 0xFFFFB84D.toInt())
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(R.drawable.ic_sun, Ui.BRAND_DARK, 44))
-            addView(vertical {
-                addView(text("New Site Visit", 17f, Ui.TEXT, bold = true))
-                addView(text("Survey  →  Pick system  →  Quotation PDF", 12f, 0xFF4A3A10.toInt()))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 30f, Ui.TEXT, bold = true))
-            setOnClickListener { startActivity(Intent(context, VisitActivity::class.java)) }
-        }, lp().margins(this, b = 14))
-
-        receiptsRow()?.let { inner.addView(it, lp().margins(this, b = 14)) }
-
-        // Stats (only the logged-in user's own visits)
-        val visits = VisitStore.mine(this)
-        val dayStart = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
-        val monthStart = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
-        // a visit counts once the site visit is submitted (quotation created)
-        // (a quotation made from the Price List is not a site visit)
-        val today = visits.count { it.isQuoted && !it.quick && it.quotedAt >= dayStart }
-        val monthQuotes = visits.filter { it.isQuoted && !it.quick && it.quotedAt >= monthStart }
-        val due = visits.filter { it.followUpDue }.sortedBy { it.followUpAt }
-        inner.addView(horizontal {
-            addView(stat("$today", "Visits today", Ui.BRAND), lp(0, WRAP, 1f).margins(context, r = 8))
-            addView(stat("${monthQuotes.size}", "Visits this month", Ui.BLUE), lp(0, WRAP, 1f).margins(context, r = 8))
-            addView(stat("${due.size}", "Follow-ups due", if (due.isNotEmpty()) Ui.DANGER else Ui.MUTED), lp(0, WRAP, 1f))
-        }, lp().margins(this, b = 14))
-
-        if (due.isNotEmpty()) {
-            inner.addView(horizontal {
-                addView(icon(R.drawable.ic_call, Ui.DANGER, 18))
-                addView(text("Follow-up calls due", 17f, Ui.TEXT, bold = true), lp(0, WRAP, 1f).margins(context, l = 8))
-            }, lp().margins(this, b = 8))
-            due.take(5).forEach { inner.addView(visitRow(it) { build() }, lp().margins(this, b = 10)) }
-            if (due.size > 5) inner.addView(text("+ ${due.size - 5} more in All Visits", 13f, Ui.BRAND, bold = true) {
-                setOnClickListener { startActivity(Intent(context, HistoryActivity::class.java)) }
-            }, lp().margins(this, b = 14))
-        }
-
-        // Shortcuts
-        inner.addView(horizontal {
-            addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {
-                startActivity(Intent(context, PriceListActivity::class.java))
-            }, lp(0, WRAP, 1f).margins(context, r = 10))
-            addView(shortcut("All Visits", "${visits.size} saved", R.drawable.ic_history, 0xFF6A1B9A.toInt()) {
-                startActivity(Intent(context, HistoryActivity::class.java))
-            }, lp(0, WRAP, 1f))
-        }, lp().margins(this, b = 10))
-
-        inner.addView(horizontal {
-            addView(shortcut("Documents", tr("Brochure, rate card, forms", "Brochures, rate card, forms"), R.drawable.ic_grid, 0xFF0E6B3A.toInt()) {
-                startActivity(Intent(context, DocumentsActivity::class.java))
-            }, lp(0, WRAP, 1f).margins(context, r = 10))
-            addView(View(context), lp(0, WRAP, 1f))
-        }, lp().margins(this, b = 14))
-
-        if (Officer.teamView(this)) inner.addView(horizontal {
-            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(R.drawable.ic_person, Ui.BRAND_DARK, 42, square = true))
-            addView(vertical {
-                addView(text("Team Visits", 15.5f, Ui.TEXT, bold = true))
-                addView(text("Every executive's visits, follow-ups and conversions", 12f, Ui.MUTED))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 28f, Ui.BRAND, bold = true))
-            setOnClickListener { startActivity(Intent(context, TeamVisitsActivity::class.java)) }
-        }, lp().margins(this, b = 14))
-
-        val note = Catalog.settings["announcement"]
-        if (note.isNotBlank()) {
-            inner.addView(horizontal {
-                background = rounded(Ui.SUN_LIGHT, dpf(14f), Ui.SUN, dp(1))
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                addView(icon(R.drawable.ic_bolt, Ui.SUN, 22))
-                addView(text(note, 13.5f, Ui.TEXT), lp(0, WRAP, 1f).margins(context, l = 10))
-            }, lp().margins(this, b = 14))
-        }
-
-        // Recent visits
-        inner.addView(horizontal {
-            addView(text("Recent visits", 17f, Ui.TEXT, bold = true), lp(0, WRAP, 1f))
-            if (visits.size > 4) addView(text("See all", 14f, Ui.BRAND, bold = true) {
-                setPadding(dp(8), dp(6), dp(4), dp(6))
-                setOnClickListener { startActivity(Intent(context, HistoryActivity::class.java)) }
-            })
-        }, lp().margins(this, t = 4, b = 8))
-        if (visits.isEmpty()) {
-            inner.addView(card(20) {
-                gravity = Gravity.CENTER_HORIZONTAL
-                addView(icon(R.drawable.ic_home, Ui.LINE, 48))
-                addView(text("No visits yet.\nTap New Site Visit at the customer's home.", 14f, Ui.MUTED) { gravity = Gravity.CENTER }, lp(WRAP, WRAP).margins(context, t = 8))
-            })
-        } else {
-            visits.filter { it !in due }.take(4).forEach { inner.addView(visitRow(it) { build() }, lp().margins(this, b = 10)) }
+        content.setPadding(dp(16), dp(16), dp(16), dp(20))
+        when {
+            Officer.founderOnly(this) -> founderHome()
+            Officer.backend(this) -> backendHome()
+            else -> salesHome()
         }
     }
 
-    /** "Cash Receipts" row: for those who make receipts (own list) and for founders (every receipt, can delete). */
-    private fun receiptsRow(): View? {
-        val all = ReceiptStore.seesAll(this)
-        if (!all && !ReceiptStore.canMake(this)) return null
-        val n = ReceiptStore.all(this).size
-        return horizontal {
-            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(R.drawable.ic_rupee, 0xFF2E7D32.toInt(), 42, square = true))
-            addView(vertical {
-                addView(text(if (all) "Cash Receipts" else "Cash Receipt", 15.5f, Ui.TEXT, bold = true))
-                addView(text(if (all) "Every receipt made by the team" else if (n > 0) "$n made · make a new one" else "Give a customer a receipt for cash", 12f, Ui.MUTED))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 28f, Ui.BRAND, bold = true))
-            setOnClickListener {
-                startActivity(Intent(context, if (all || n > 0) ReceiptsActivity::class.java else ReceiptFormActivity::class.java))
+    // ------------------------------------------------------------------ pieces
+
+    private fun add(v: View, bottom: Int = 14) = content.addView(v, lp().margins(this, b = bottom))
+    private fun go(cls: Class<*>, extra: (Intent) -> Unit = {}) = startActivity(Intent(this, cls).also(extra))
+    private val lateRed = 0xFFB83232.toInt()
+
+    private class Cell(val n: Int, val label: String, val alert: Boolean = false, val open: () -> Unit)
+
+    /** The "Today" box: three figures, each opens its list. A figure that needs action is highlighted. */
+    private fun todayCard(title: String, cells: List<Cell>): View = vertical(14) {
+        background = rounded(Color.WHITE, dpf(16f))
+        addView(horizontal {
+            addView(text(title, 16f, Ui.TEXT, bold = true), lp(0, WRAP, 1f))
+            addView(text(java.text.SimpleDateFormat("EEE, d MMM", java.util.Locale.ENGLISH).format(java.util.Date()), 13f, Ui.MUTED))
+        })
+        addView(horizontal {
+            cells.forEachIndexed { i, c ->
+                val hot = c.alert && c.n > 0
+                addView(vertical {
+                    gravity = Gravity.CENTER
+                    background = rounded(if (hot) 0xFFFFF3DC.toInt() else Ui.BG, dpf(12f))
+                    setPadding(dp(4), dp(10), dp(4), dp(10))
+                    minimumHeight = dp(70)
+                    isClickable = true; isFocusable = true
+                    foreground = context.ripple()
+                    addView(text("${c.n}", 26f, Ui.TEXT, bold = true) { gravity = Gravity.CENTER })
+                    addView(text(c.label, 12f, if (hot) 0xFF5C4300.toInt() else Ui.MUTED) { gravity = Gravity.CENTER; maxLines = 2 })
+                    setOnClickListener { c.open() }
+                }, lp(0, MATCH, 1f).margins(context, r = if (i < cells.size - 1) 8 else 0))
             }
-        }
+        }, lp().margins(context, t = 10))
     }
 
-    /** Home for Sales App Role "Backend Team": enter leads, see what was entered, read every customer's quotation. */
-    private fun backendHome(inner: LinearLayout) {
-        fun tile(title: String, sub: String, iconRes: Int, tint: Int, open: () -> Unit) = horizontal {
-            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(iconRes, tint, 42, square = true))
+    /** The one main button of the screen. */
+    private fun mainButton(label: String, iconRes: Int, onClick: () -> Unit): View = horizontal {
+        gravity = Gravity.CENTER
+        background = rounded(Ui.BRAND, dpf(14f))
+        minimumHeight = dp(58)
+        isClickable = true; isFocusable = true
+        foreground = context.ripple()
+        addView(icon(iconRes, Color.WHITE, 24))
+        addView(text(label, 17f, Color.WHITE, bold = true), lp(WRAP, WRAP).margins(context, l = 10))
+        setOnClickListener { onClick() }
+    }
+
+    /** A row of equal shortcut buttons: icon on top, one or two words under it. */
+    private fun shortcuts(items: List<Triple<Int, String, () -> Unit>>): View = horizontal {
+        items.forEachIndexed { i, (res, label, open) ->
             addView(vertical {
-                addView(text(title, 15.5f, Ui.TEXT, bold = true))
-                addView(text(sub, 12f, Ui.MUTED))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 28f, Ui.BRAND, bold = true))
-            setOnClickListener { open() }
-        }
-        inner.addView(pillButton(tr("नई Lead", "New lead"), Ui.SUN, Ui.TEXT, heightDp = 58, iconRes = R.drawable.ic_plus) {
-            startActivity(Intent(this, LeadFormActivity::class.java))
-        }, lp().margins(this, t = 18, b = 14))
-        val mine = LeadStore.all(this)
-        val waiting = mine.count { it.execMobile.isBlank() && it.isOpen }
-        inner.addView(tile(tr("मेरी डाली Leads", "Leads I entered"), "${mine.size} leads" + if (waiting > 0) " · $waiting waiting to be assigned" else "", R.drawable.ic_person, Ui.BLUE) {
-            startActivity(Intent(this, LeadsActivity::class.java).putExtra(LeadsActivity.EXTRA_ALL, true))
-        }, lp().margins(this, b = 10))
-        inner.addView(tile("Customer Quotations", "Every customer's visit, quotation and loan details", R.drawable.ic_history, Ui.BRAND_DARK) {
-            startActivity(Intent(this, TeamVisitsActivity::class.java))
-        }, lp().margins(this, b = 10))
-        // quotations the backend team made itself from the Price List
-        val quotes = VisitStore.mine(this).count { it.quick }
-        inner.addView(tile("My quotations", if (quotes > 0) "$quotes made from the Price List" else "Make one from the Price List below (Quote button)", R.drawable.ic_history, 0xFF6A1B9A.toInt()) {
-            if (quotes > 0) startActivity(Intent(this, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true))
-            else startActivity(Intent(this, PriceListActivity::class.java))
-        }, lp().margins(this, b = 10))
-        receiptsRow()?.let { inner.addView(it, lp().margins(this, b = 16)) }
-        inner.addView(horizontal {
-            addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {
-                startActivity(Intent(context, PriceListActivity::class.java))
-            }, lp(0, WRAP, 1f).margins(context, r = 10))
-            addView(shortcut("Documents", tr("Brochure, rate card, forms", "Brochures, rate card, forms"), R.drawable.ic_grid, 0xFF0E6B3A.toInt()) {
-                startActivity(Intent(context, DocumentsActivity::class.java))
-            }, lp(0, WRAP, 1f))
-        }, lp().margins(this, b = 14))
-        val note = Catalog.settings["announcement"]
-        if (note.isNotBlank()) inner.addView(horizontal {
-            background = rounded(Ui.SUN_LIGHT, dpf(14f), Ui.SUN, dp(1))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            addView(icon(R.drawable.ic_bolt, Ui.SUN, 22))
-            addView(text(note, 13.5f, Ui.TEXT), lp(0, WRAP, 1f).margins(context, l = 10))
-        }, lp().margins(this, b = 14))
-    }
-
-    /** Home for Sales App Role "Founder": the team's work, the price list and documents. Nothing of their own. */
-    private fun founderHome(inner: LinearLayout) {
-        fun tile(title: String, sub: String, iconRes: Int, tint: Int, subColor: Int = Ui.MUTED, open: () -> Unit) = horizontal {
-            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(iconRes, tint, 42, square = true))
-            addView(vertical {
-                addView(text(title, 15.5f, Ui.TEXT, bold = true))
-                addView(text(sub, 12f, subColor))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 28f, Ui.BRAND, bold = true))
-            setOnClickListener { open() }
-        }
-        inner.addView(text(tr("Team का काम", "Team performance"), 17f, Ui.TEXT, bold = true), lp().margins(this, t = 18, b = 10))
-        inner.addView(tile("Team Visits", "Every executive's visits, follow-ups and conversions", R.drawable.ic_person, Ui.BRAND_DARK) {
-            startActivity(Intent(this, TeamVisitsActivity::class.java))
-        }, lp().margins(this, b = 10))
-        val un = LeadStore.all(this).count { it.execMobile.isBlank() && it.isOpen }
-        inner.addView(tile("Team Leads", if (un > 0) tr("$un lead assign करनी हैं", "$un leads to assign") else tr("Executive pipeline और assign", "Executive pipeline and assigning"),
-            R.drawable.ic_person, Ui.BLUE, if (un > 0) Ui.DANGER else Ui.MUTED) {
-            startActivity(Intent(this, TeamLeadsActivity::class.java))
-        }, lp().margins(this, b = 10))
-        inner.addView(tile("Day Route Report", tr("हर executive का दिन का route — सिर्फ founders", "Each executive's day route — founders only"), R.drawable.ic_location, 0xFF6A1B9A.toInt()) {
-            startActivity(Intent(this, RouteReportActivity::class.java))
-        }, lp().margins(this, b = 10))
-        receiptsRow()?.let { inner.addView(it, lp().margins(this, b = 16)) }
-
-        inner.addView(horizontal {
-            addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {
-                startActivity(Intent(context, PriceListActivity::class.java))
-            }, lp(0, WRAP, 1f).margins(context, r = 10))
-            addView(shortcut("Documents", tr("Brochure, rate card, forms", "Brochures, rate card, forms"), R.drawable.ic_grid, 0xFF0E6B3A.toInt()) {
-                startActivity(Intent(context, DocumentsActivity::class.java))
-            }, lp(0, WRAP, 1f))
-        }, lp().margins(this, b = 14))
-
-        // quotations the founder made from the Price List
-        val quotes = VisitStore.mine(this).count { it.quick }
-        if (quotes > 0) inner.addView(tile("My quotations", "$quotes made from the Price List", R.drawable.ic_history, 0xFF6A1B9A.toInt()) {
-            startActivity(Intent(this, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true))
-        }, lp().margins(this, b = 14))
-
-        val note = Catalog.settings["announcement"]
-        if (note.isNotBlank()) {
-            inner.addView(horizontal {
-                background = rounded(Ui.SUN_LIGHT, dpf(14f), Ui.SUN, dp(1))
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                addView(icon(R.drawable.ic_bolt, Ui.SUN, 22))
-                addView(text(note, 13.5f, Ui.TEXT), lp(0, WRAP, 1f).margins(context, l = 10))
-            }, lp().margins(this, b = 14))
+                gravity = Gravity.CENTER
+                background = rounded(Color.WHITE, dpf(14f), Ui.LINE, dp(1))
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+                minimumHeight = dp(84)
+                isClickable = true; isFocusable = true
+                foreground = context.ripple()
+                addView(icon(res, Ui.BRAND, 26))
+                addView(text(label, 13f, Ui.TEXT, bold = true) { gravity = Gravity.CENTER; maxLines = 1 }, lp(WRAP, WRAP).margins(context, t = 8))
+                setOnClickListener { open() }
+            }, lp(0, WRAP, 1f).margins(context, r = if (i < items.size - 1) 10 else 0))
         }
     }
 
-    /** Today's visits and calls, calls due, and the lead pipeline. */
-    private fun leadsSection(inner: LinearLayout) {
-        val mine = LeadStore.mine(this).filter { it.isOpen }
-        val today = Lead.startOfToday()
-        val todayItems = mine.flatMap { l ->
-            listOfNotNull(
-                if (l.stage == Lead.VISIT && l.visitAt in today..Lead.endOfToday()) Triple(l.visitAt, l, true) else null,
-                if (l.nextAt in today..Lead.endOfToday()) Triple(l.nextAt, l, false) else null,
-            )
-        }.sortedBy { it.first }
-        inner.addView(card(14) {
+    private fun heading(title: String, link: String = "", open: () -> Unit = {}): View = horizontal {
+        addView(text(title, 16f, Ui.TEXT, bold = true), lp(0, WRAP, 1f))
+        if (link.isNotBlank()) addView(text(link, 14f, Ui.BRAND, bold = true) {
+            setPadding(dp(10), dp(8), 0, dp(8))
+            setOnClickListener { open() }
+        })
+    }
+
+    private class Line(val tag: String, val color: Int, val name: String, val sub: String, val iconRes: Int, val desc: String, val action: () -> Unit, val open: () -> Unit)
+
+    /** White box of rows: a small coloured label, a name, one line under it and one round button. */
+    private fun lines(items: List<Line>): View = vertical {
+        background = rounded(Color.WHITE, dpf(16f))
+        items.forEachIndexed { i, l ->
+            if (i > 0) addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(MATCH, dp(1)))
             addView(horizontal {
-                addView(text(tr("आज · ${todayItems.count { it.third }} visit, ${todayItems.count { !it.third }} call", "Today · ${todayItems.count { it.third }} visits, ${todayItems.count { !it.third }} calls"), 16f, Ui.TEXT, bold = true), lp(0, WRAP, 1f))
-                addView(text("Schedule ›", 13.5f, Ui.BRAND, bold = true) { setPadding(dp(8), dp(4), 0, dp(4)) })
+                setPadding(dp(14), dp(10), dp(10), dp(10))
+                foreground = context.ripple()
+                addView(vertical {
+                    addView(text(l.tag, 12f, l.color, bold = true) { maxLines = 1 })
+                    addView(text(l.name, 15f, Ui.TEXT, bold = true) { maxLines = 1 })
+                    if (l.sub.isNotBlank()) addView(text(l.sub, 13f, Ui.MUTED) { maxLines = 1 })
+                }, lp(0, WRAP, 1f))
+                addView(android.widget.FrameLayout(context).apply {
+                    background = circle(Ui.BG)
+                    contentDescription = l.desc
+                    isClickable = true; isFocusable = true
+                    addView(ImageView(context).apply {
+                        setImageResource(l.iconRes)
+                        imageTintList = android.content.res.ColorStateList.valueOf(Ui.BRAND)
+                    }, android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                    setOnClickListener { l.action() }
+                }, lp(dp(44), dp(44)).margins(context, l = 8))
+                setOnClickListener { l.open() }
             })
-            if (todayItems.isEmpty()) addView(text(tr("आज कोई visit या call तय नहीं।", "No visits or calls set for today."), 13f, Ui.MUTED), lp().margins(context, t = 4))
-            todayItems.take(4).forEach { (at, l, visit) ->
+        }
+    }
+
+    private fun quiet(message: String): View = vertical(16) {
+        background = rounded(Color.WHITE, dpf(16f))
+        addView(text(message, 14f, Ui.MUTED) { gravity = Gravity.CENTER })
+    }
+
+    private fun daysLate(at: Long): Int = ((Lead.startOfToday() - at) / 86_400_000L).toInt() + 1
+    private fun lateWord(n: Int) = if (n == 1) tr("1 दिन LATE", "1 DAY LATE") else tr("$n दिन LATE", "$n DAYS LATE")
+
+    private fun receiptShortcut(): Triple<Int, String, () -> Unit>? {
+        if (!ReceiptStore.canMake(this)) return null
+        return Triple(R.drawable.ic_rupee, "Receipt") {
+            go(if (ReceiptStore.all(this).isNotEmpty()) ReceiptsActivity::class.java else ReceiptFormActivity::class.java)
+        }
+    }
+
+    // ------------------------------------------------------------------ Sales Executive, Franchisee, Manager
+
+    private fun salesHome() {
+        val mine = LeadStore.mine(this).filter { it.isOpen }
+        val start = Lead.startOfToday(); val end = Lead.endOfToday()
+        val visitDue = VisitStore.mine(this).filter { it.followUpDue }.sortedBy { it.followUpAt }
+        val leadCalls = mine.filter { it.callDue && it.stage != Lead.NEW }.sortedBy { it.nextAt }
+        val fresh = mine.filter { it.stage == Lead.NEW }.sortedByDescending { it.createdAt }
+        val booked = mine.filter { it.stage == Lead.VISIT && it.visitAt in start..end }.sortedBy { it.visitAt }
+        val calls = leadCalls.size + visitDue.size
+        val manager = Officer.teamView(this)
+
+        val callCell = Cell(calls, tr("Call करने हैं", "Calls to make"), alert = !manager) {
+            if (leadCalls.isEmpty() && visitDue.isNotEmpty()) Nav.open(this, "visits") else Nav.open(this, "leads")
+        }
+        val bookedCell = Cell(booked.size, tr("आज की visit", "Visits booked")) { go(ScheduleActivity::class.java) }
+        val cells = if (manager) {
+            val un = LeadStore.all(this).count { it.execMobile.isBlank() && it.isOpen }
+            listOf(Cell(un, tr("Lead assign करनी हैं", "Leads to assign"), alert = true) { go(TeamLeadsActivity::class.java) }, callCell, bookedCell)
+        } else listOf(callCell, bookedCell, Cell(fresh.size, tr("नई lead", "New leads")) { Nav.open(this, "leads") })
+        add(todayCard(tr("आज", "Today"), cells))
+
+        add(mainButton(tr("Site visit शुरू करें", "Start site visit"), R.drawable.ic_location) { go(VisitActivity::class.java) })
+
+        add(shortcuts(listOfNotNull(
+            Triple(R.drawable.ic_plus, tr("नई lead", "New lead")) { go(LeadFormActivity::class.java) },
+            Triple(R.drawable.ic_calendar, tr("Visit book", "Book visit")) { go(LeadsActivity::class.java) { it.putExtra(LeadsActivity.EXTRA_PICK, true) } },
+            Triple(R.drawable.ic_pdf, "Quote") { if (Nav.has(this, "prices")) Nav.open(this, "prices") else go(PriceListActivity::class.java) },
+            receiptShortcut(),
+        )))
+
+        if (manager) teamToday()
+
+        // Next up: late calls first, then today's visits and calls by time, then new leads
+        val time = java.text.SimpleDateFormat("h:mm a", java.util.Locale.ENGLISH)
+        fun openLead(l: Lead) = go(LeadActivity::class.java) { it.putExtra(LeadActivity.EXTRA_ID, l.id) }
+        val late = mutableListOf<Pair<Long, Line>>(); val today = mutableListOf<Pair<Long, Line>>(); val later = mutableListOf<Pair<Long, Line>>()
+        leadCalls.forEach { l ->
+            val over = l.callOverdue
+            val line = Line(if (over) "CALL · " + lateWord(daysLate(l.nextAt)) else "CALL · " + time.format(java.util.Date(l.nextAt)), if (over) lateRed else Ui.BLUE,
+                l.name, listOf(l.area, l.nextNote).filter { it.isNotBlank() }.joinToString(" · "), R.drawable.ic_call, "Call ${l.name}", { Talk.call(this, l.mobile) }, { openLead(l) })
+            (if (over) late else today).add(l.nextAt to line)
+        }
+        visitDue.forEach { v ->
+            val over = v.followUpAt < start
+            val line = Line(if (over) "FOLLOW-UP · " + lateWord(daysLate(v.followUpAt)) else tr("FOLLOW-UP · आज", "FOLLOW-UP · TODAY"), if (over) lateRed else Ui.BLUE,
+                v.name.ifBlank { v.number }, listOf(v.pkg?.name ?: "", v.district).filter { it.isNotBlank() }.joinToString(" · "), R.drawable.ic_call, "Call ${v.name}",
+                { VisitStore.call(this, v.mobile) }, { go(VisitActivity::class.java) { it.putExtra(VisitActivity.EXTRA_NUMBER, v.number) } })
+            (if (over) late else today).add(v.followUpAt to line)
+        }
+        booked.forEach { l ->
+            today.add(l.visitAt to Line("VISIT · " + time.format(java.util.Date(l.visitAt)), 0xFF7A4E00.toInt(), l.name, l.visitAddress.ifBlank { l.area },
+                R.drawable.ic_location, "Directions to ${l.name}", { Talk.directions(this, l) }, { openLead(l) }))
+        }
+        fresh.forEach { l ->
+            later.add(-l.createdAt to Line(tr("नई LEAD", "NEW LEAD"), Ui.BRAND, l.name, listOf(l.area, l.source).filter { it.isNotBlank() }.joinToString(" · "),
+                R.drawable.ic_call, "Call ${l.name}", { Talk.call(this, l.mobile) }, { openLead(l) }))
+        }
+        val all = late.sortedBy { it.first } + today.sortedBy { it.first } + later.sortedBy { it.first }
+        add(heading(tr("अब क्या करना है", "Next up"), if (all.size > 3) tr("सब देखें (${all.size})", "See all (${all.size})") else "") { go(ScheduleActivity::class.java) }, 8)
+        if (all.isEmpty()) add(quiet(tr("आज के लिए कुछ बाकी नहीं। नई lead जोड़ें या site visit शुरू करें।", "Nothing pending for today. Add a new lead or start a site visit.")))
+        else add(lines(all.take(3).map { it.second }))
+    }
+
+    /** Manager: the two people who most need a look today, from the team's leads. */
+    private fun teamToday() {
+        val me = Officer.mobile(this).filter { it.isDigit() }.takeLast(10)
+        val start = Lead.startOfToday(); val end = Lead.endOfToday()
+        val people = LeadStore.all(this).filter { it.isOpen && it.execMobile.isNotBlank() && it.execMobile.filter { c -> c.isDigit() }.takeLast(10) != me }
+            .groupBy { it.execMobile.filter { c -> c.isDigit() }.takeLast(10) }
+            .map { (mob, list) -> Triple(mob to (list.firstOrNull { it.exec.isNotBlank() }?.exec ?: mob), list.count { it.stage == Lead.VISIT && it.visitAt in start..end }, list.count { it.callOverdue }) }
+            .sortedWith(compareByDescending<Triple<Pair<String, String>, Int, Int>> { it.third }.thenByDescending { it.second })
+        if (people.isEmpty()) return
+        add(heading(tr("आज मेरी team", "My team today"), tr("Team देखें", "See team")) { Nav.open(this, "team") }, 8)
+        add(vertical {
+            background = rounded(Color.WHITE, dpf(16f))
+            people.take(2).forEachIndexed { i, (who, visits, lateCalls) ->
+                if (i > 0) addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(MATCH, dp(1)))
                 addView(horizontal {
-                    setPadding(0, dp(8), 0, dp(2))
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(text(java.text.SimpleDateFormat("hh:mm a", java.util.Locale.ENGLISH).format(java.util.Date(at)), 12.5f, if (visit) 0xFF7A4E00.toInt() else Ui.BLUE, bold = true), lp(dp(70), WRAP))
-                    addView(vertical {
-                        addView(text((if (visit) "Visit · " else "Call · ") + l.name, 14f, Ui.TEXT, bold = true) { maxLines = 1 })
-                        addView(text(if (visit) l.visitAddress.ifBlank { l.area } else l.area, 12f, Ui.MUTED) { maxLines = 1 })
-                    }, lp(0, WRAP, 1f))
-                    setOnClickListener { startActivity(Intent(context, LeadActivity::class.java).putExtra(LeadActivity.EXTRA_ID, l.id)) }
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    minimumHeight = dp(48)
+                    foreground = context.ripple()
+                    addView(text(who.second, 15f, Ui.TEXT, bold = true) { maxLines = 1 }, lp(0, WRAP, 1f))
+                    addView(text(tr("$visits visit · $lateCalls call late", "$visits visit${if (visits == 1) "" else "s"} · $lateCalls call${if (lateCalls == 1) "" else "s"} late"), 13f, if (lateCalls > 0) lateRed else Ui.MUTED))
+                    setOnClickListener { go(LeadsActivity::class.java) { it.putExtra(LeadsActivity.EXTRA_EXEC, who.first) } }
                 })
             }
-            foreground = context.ripple()
-            setOnClickListener { startActivity(Intent(context, ScheduleActivity::class.java)) }
-        }, lp().margins(this, b = 10))
-        val due = mine.filter { it.callDue || it.stage == Lead.NEW }
-        if (due.isNotEmpty()) inner.addView(horizontal {
-            background = rounded(Color.WHITE, dpf(16f), 0xFFF2C4BF.toInt(), dp(1))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            gravity = Gravity.CENTER_VERTICAL
-            foreground = context.ripple()
-            addView(badge(R.drawable.ic_call, Ui.DANGER, 40))
-            addView(vertical {
-                addView(text(tr("${due.size} call बाकी", "${due.size} calls to make"), 15f, Ui.DANGER, bold = true))
-                val over = due.count { it.callOverdue }; val fresh = due.count { it.stage == Lead.NEW }
-                addView(text(listOfNotNull(if (over > 0) tr("$over overdue", "$over overdue") else null, if (fresh > 0) tr("$fresh नई lead", "$fresh new leads") else null).joinToString(" · "), 12f, Ui.MUTED))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 26f, Ui.BRAND, bold = true))
-            setOnClickListener { startActivity(Intent(context, LeadsActivity::class.java)) }
-        }, lp().margins(this, b = 10))
-        val all = LeadStore.mine(this)
-        inner.addView(card(14) {
-            addView(horizontal {
-                addView(text(tr("मेरी Leads · ${mine.size}", "My leads · ${mine.size}"), 16f, Ui.TEXT, bold = true), lp(0, WRAP, 1f))
-                addView(text(tr("सब देखें ›", "See all ›"), 13.5f, Ui.BRAND, bold = true))
-            })
-            addView(horizontal {
-                listOf(Lead.NEW to "New", Lead.CALLED to "Called", Lead.VISIT to "Visit", Lead.QUOTED to "Quoted", Lead.BOOKED to "Booked").forEach { (st, lab) ->
-                    val (bg, fg) = Lead.stageColors(st)
-                    val n = if (st == Lead.QUOTED) all.count { it.stage == Lead.QUOTED || it.stage == Lead.NEGOTIATION } else all.count { it.stage == st }
-                    addView(vertical {
-                        gravity = Gravity.CENTER
-                        background = rounded(bg, dpf(12f))
-                        setPadding(0, dp(8), 0, dp(8))
-                        addView(text("$n", 19f, fg, bold = true))
-                        addView(text(lab, 10.5f, Ui.MUTED, bold = true))
-                    }, lp(0, WRAP, 1f).margins(context, r = 5))
-                }
-            }, lp().margins(context, t = 8))
-            foreground = context.ripple()
-            setOnClickListener { startActivity(Intent(context, LeadsActivity::class.java)) }
-        }, lp().margins(this, b = 10))
-        if (Officer.founder(this)) inner.addView(horizontal {
-            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(R.drawable.ic_location, 0xFF6A1B9A.toInt(), 40, square = true))
-            addView(vertical {
-                addView(text("Day Route Report", 15f, Ui.TEXT, bold = true))
-                addView(text(tr("हर executive का दिन का route — सिर्फ founders", "Each executive's day route — founders only"), 12f, Ui.MUTED))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 26f, Ui.BRAND, bold = true))
-            setOnClickListener { startActivity(Intent(context, RouteReportActivity::class.java)) }
-        }, lp().margins(this, b = 10))
-        if (Officer.teamView(this)) inner.addView(horizontal {
-            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            foreground = context.ripple()
-            gravity = Gravity.CENTER_VERTICAL
-            addView(badge(R.drawable.ic_person, Ui.BLUE, 40, square = true))
-            val un = LeadStore.all(this@MainActivity).count { it.execMobile.isBlank() && it.isOpen }
-            addView(vertical {
-                addView(text("Team Leads", 15f, Ui.TEXT, bold = true))
-                addView(text(if (un > 0) tr("$un lead assign करनी हैं", "$un leads to assign") else tr("Executive pipeline और assign", "Executive pipeline and assigning"), 12f, if (un > 0) Ui.DANGER else Ui.MUTED))
-            }, lp(0, WRAP, 1f).margins(context, l = 12))
-            addView(text("›", 26f, Ui.BRAND, bold = true))
-            setOnClickListener { startActivity(Intent(context, TeamLeadsActivity::class.java)) }
-        }, lp().margins(this, b = 14))
+        })
     }
 
-    /** Leads from the office in the background; the home screen redraws when they arrive. */
+    // ------------------------------------------------------------------ Founder
+
+    /** Founder: the company's own team and the franchisees side by side, and what is waiting for a founder. Nothing of their own. */
+    private fun founderHome() {
+        add(horizontal {
+            background = rounded(Color.WHITE, dpf(12f))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            listOf(false to tr("आज", "Today"), true to tr("इस महीने", "This month")).forEach { (month, label) ->
+                val on = founderMonth == month
+                addView(text(label, 14f, if (on) Color.WHITE else Ui.MUTED, bold = on) {
+                    gravity = Gravity.CENTER
+                    background = rounded(if (on) Ui.BRAND else Color.TRANSPARENT, dpf(9f))
+                    minHeight = dp(44)
+                    setOnClickListener { founderMonth = month; build() }
+                }, lp(0, WRAP, 1f))
+            }
+        })
+        val from = if (founderMonth) Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+            else Lead.startOfToday()
+        val rows = TeamCache.rows(this).filter { TeamCache.date(it, "Visit Date") >= from }
+        val leads = LeadStore.all(this).filter { it.createdAt >= from }
+        val fr = LeadStore.franchisees(this)
+        val team = LeadStore.team(this)
+        fun box(title: String, sub: String, franchise: Boolean): View {
+            val r = rows.filter { (it.optString("Team") == "Franchisee") == franchise }
+            val l = leads.filter { (it.execMobile.filter { c -> c.isDigit() }.takeLast(10) in fr) == franchise }
+            return vertical(14) {
+                background = rounded(Color.WHITE, dpf(16f))
+                foreground = context.ripple()
+                addView(horizontal {
+                    addView(vertical {
+                        addView(text(title, 16f, Ui.TEXT, bold = true))
+                        if (sub.isNotBlank()) addView(text(sub, 13f, Ui.MUTED))
+                    }, lp(0, WRAP, 1f))
+                    addView(icon(R.drawable.ic_next, Ui.BRAND, 20))
+                })
+                addView(horizontal {
+                    listOf(l.size to "Leads", r.size to "Visits", r.count { it.optString("Lead Status") == "Converted" } to "Converted").forEach { (n, label) ->
+                        addView(vertical {
+                            addView(text("$n", 24f, Ui.TEXT, bold = true))
+                            addView(text(label, 12f, Ui.MUTED))
+                        }, lp(0, WRAP, 1f))
+                    }
+                }, lp().margins(context, t = 10))
+                setOnClickListener { Nav.open(this@MainActivity, "team") { it.putExtra(TeamVisitsActivity.EXTRA_GROUP, if (franchise) "Franchisees" else "Own team") } }
+            }
+        }
+        val own = team.size - fr.size
+        add(box(tr("अपनी sales team", "Own sales team"), if (own > 0) "$own people" else "", false))
+        add(box("Franchisees", if (fr.isNotEmpty()) "${fr.size} partner${if (fr.size == 1) "" else "s"}" else "", true))
+
+        val waiting = mutableListOf<Line>()
+        val un = LeadStore.all(this).count { it.execMobile.isBlank() && it.isOpen }
+        if (un > 0) waiting += Line("LEADS", lateRed, tr("$un lead assign करनी हैं", "$un lead${if (un == 1) "" else "s"} not assigned"), tr("Backend Team और franchisee से", "From the Backend Team and franchisees"),
+            R.drawable.ic_next, "Assign leads", { Nav.open(this, "leads") }, { Nav.open(this, "leads") })
+        val week = ReceiptStore.all(this).filter { it.at >= System.currentTimeMillis() - 7 * 86_400_000L }
+        if (week.isNotEmpty()) waiting += Line("CASH RECEIPTS", Ui.BLUE, tr("7 दिन में ${week.size} receipt", "${week.size} receipt${if (week.size == 1) "" else "s"} in 7 days"), "Total " + Fmt.inr(week.sumOf { it.amount }),
+            R.drawable.ic_next, "Open cash receipts", { Nav.open(this, "receipts") }, { Nav.open(this, "receipts") })
+        add(heading(tr("आपके लिए", "Needs you")), 8)
+        add(if (waiting.isEmpty()) quiet(tr("अभी कुछ बाकी नहीं।", "Nothing is waiting for you.")) else lines(waiting))
+
+        add(shortcuts(listOf(
+            Triple(R.drawable.ic_tag, "Price list") { go(PriceListActivity::class.java) },
+            Triple(R.drawable.ic_folder, "Documents") { go(DocumentsActivity::class.java) },
+            Triple(R.drawable.ic_location, tr("Day route", "Day routes")) { go(RouteReportActivity::class.java) },
+        )))
+    }
+
+    // ------------------------------------------------------------------ Backend Team
+
+    /** Backend Team: enter leads, make quotations and receipts, and reach every customer's quotation for PM Surya Ghar and loans. */
+    private fun backendHome() {
+        val mine = LeadStore.all(this)
+        val quotes = VisitStore.mine(this).count { it.quick && it.quotedAt >= System.currentTimeMillis() - 7 * 86_400_000L }
+        add(todayCard(tr("आज", "Today"), listOf(
+            Cell(mine.count { it.createdAt >= Lead.startOfToday() }, tr("Lead डालीं", "Leads added")) { Nav.open(this, "leads") },
+            Cell(mine.count { it.execMobile.isBlank() && it.isOpen }, tr("Assign बाकी", "Not assigned yet"), alert = true) { Nav.open(this, "leads") },
+            Cell(quotes, tr("Quote, 7 दिन", "Quotes in 7 days")) { go(HistoryActivity::class.java) { it.putExtra(HistoryActivity.EXTRA_QUOTES, true) } },
+        )))
+        add(mainButton(tr("नई lead डालें", "Add new lead"), R.drawable.ic_plus) { go(LeadFormActivity::class.java) })
+        add(shortcuts(listOfNotNull(
+            Triple(R.drawable.ic_pdf, "Quote") { Nav.open(this, "prices") },
+            receiptShortcut(),
+            Triple(R.drawable.ic_folder, "Documents") { go(DocumentsActivity::class.java) },
+        )))
+        val latest = TeamCache.rows(this).sortedByDescending { TeamCache.date(it, "Visit Date") }.take(3)
+        add(heading(tr("नई quotations", "Latest quotations"), tr("सब देखें", "See all")) { Nav.open(this, "customers") }, 8)
+        if (latest.isEmpty()) add(quiet(tr("Customer की quotations यहाँ दिखेंगी।", "Customers' quotations will show here.")))
+        else add(lines(latest.map { o ->
+            val funding = o.optString("Funding").trim()
+            Line(funding.ifBlank { "Quotation" }.uppercase(), if (funding.contains("loan", true)) Ui.BLUE else Ui.BRAND, o.optString("Customer").ifBlank { o.optString("Visit No") },
+                listOf(o.optString("System").ifBlank { o.optString("System Type") }, o.optString("Sales Executive")).filter { it.isNotBlank() }.joinToString(" · "),
+                R.drawable.ic_next, "Open customer quotations", { Nav.open(this, "customers") }, { Nav.open(this, "customers") })
+        }))
+    }
+
+    /** Leads (and, for those who see the team, team visits and receipts) from the office in the background; the home screen redraws when they arrive. */
     private fun refreshLeads() {
         lifecycleScope.launch {
             val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { LeadStore.refresh(this@MainActivity); LeadStore.syncFromVisits(this@MainActivity) }.isSuccess
+                val leads = runCatching { LeadStore.refresh(this@MainActivity); LeadStore.syncFromVisits(this@MainActivity) }.isSuccess
+                val needTeam = Officer.founderOnly(this@MainActivity) || Officer.backend(this@MainActivity)
+                val team = needTeam && runCatching { TeamCache.refresh(this@MainActivity) }.isSuccess
+                val receipts = Officer.founderOnly(this@MainActivity) && runCatching { ReceiptStore.refresh(this@MainActivity) }.isSuccess
+                leads || team || receipts
             }
             if (ok && !isFinishing) build()
         }
     }
 
-    private fun hero(): View = vertical {
-        background = gradient(0f, Ui.BRAND_DARK, Ui.BRAND)
-        setPadding(dp(18), dp(14), dp(10), dp(22))
-        addView(horizontal {
-            addView(android.widget.FrameLayout(context).apply {
-                background = rounded(Color.WHITE, dpf(12f))
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                addView(ImageView(context).apply {
-                    setImageResource(R.drawable.avip_solar_logo)
-                    adjustViewBounds = true
-                }, android.widget.FrameLayout.LayoutParams(dp(118), WRAP))
-            }, lp(WRAP, WRAP))
-            addView(text("Sales", 15f, Color.WHITE, bold = true) { maxLines = 1 }, lp(0, WRAP, 1f).margins(context, l = 10))
-            addView(langToggle(), lp(WRAP, WRAP).margins(context, r = 2))
-            addView(barButton(R.drawable.ic_refresh) { refresh() })
-            addView(barButton(R.drawable.ic_person) { startActivity(Intent(context, ProfileActivity::class.java)) })
-        })
-        val first = Officer.name(context).substringBefore(' ')
-        addView(text("Namaste, $first", 24f, Color.WHITE, bold = true), lp().margins(context, t = 18))
-        val ago = if (Catalog.updatedAt > 0) DateUtils.getRelativeTimeSpanString(Catalog.updatedAt).toString() else "—"
-        addView(horizontal {
-            addView(View(context).apply { background = circle(if (Catalog.isLive) 0xFF7CF29A.toInt() else Ui.SUN) }, lp(dp(8), dp(8)))
-            addView(text((if (Catalog.isLive) "Live prices" else "Saved prices") + " · updated $ago · ${Catalog.packages.size} systems",
-                12.5f, 0xDDFFFFFF.toInt()), lp(WRAP, WRAP).margins(context, l = 6))
-        }, lp().margins(context, t = 4))
-    }
-
-    private fun stat(value: String, label: String, color: Int): View = card(12) {
-        addView(text(value, 21f, color, bold = true) { maxLines = 1 })
-        addView(text(label, 11.5f, Ui.MUTED) { maxLines = 2 })
-    }
-
-    private fun shortcut(title: String, sub: String, res: Int, color: Int, onClick: () -> Unit): View = card(14) {
-        foreground = context.ripple()
-        addView(badge(res, color, 42, square = true))
-        addView(text(title, 15.5f, Ui.TEXT, bold = true), lp().margins(context, t = 10))
-        addView(text(sub, 12f, Ui.MUTED))
-        setOnClickListener { onClick() }
-    }
-
-    private fun refresh() {
-        Toast.makeText(this, L("Refreshing prices…"), Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            val ok = Catalog.refresh(this@MainActivity)
-            Toast.makeText(this@MainActivity, L(if (ok) "Prices updated" else "Couldn't refresh. Using saved prices."), Toast.LENGTH_SHORT).show()
-            build()
-        }
+    /** Who is logged in, and the way to the profile. Language and price refresh are under More. */
+    private fun hero(): View = horizontal {
+        setBackgroundColor(Ui.BRAND)
+        setPadding(dp(18), dp(16), dp(16), dp(16))
+        val name = Officer.name(context)
+        addView(vertical {
+            addView(text("Namaste", 13f, 0xFFD6EBDD.toInt()))
+            addView(text(name, 21f, Color.WHITE, bold = true) { maxLines = 1 })
+            addView(text(Officer.role(context).ifBlank { "Sales Executive" }, 13f, 0xFFD6EBDD.toInt()) { maxLines = 1 })
+        }, lp(0, WRAP, 1f))
+        addView(text(name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifBlank { "•" }, 15f, Ui.BRAND, bold = true) {
+            gravity = Gravity.CENTER
+            background = circle(Color.WHITE)
+            contentDescription = "My profile"
+            setOnClickListener { startActivity(Intent(context, ProfileActivity::class.java)) }
+        }, lp(dp(44), dp(44)))
     }
 }

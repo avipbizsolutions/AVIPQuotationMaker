@@ -27,6 +27,7 @@ import java.util.Locale
  * PM Surya Ghar application and the loan).
  */
 class TeamVisitsActivity : AppCompatActivity() {
+    companion object { const val EXTRA_GROUP = "group" } // open on "Own team" or "Franchisees"
 
     private lateinit var head: LinearLayout
     private lateinit var list: LinearLayout
@@ -50,8 +51,10 @@ class TeamVisitsActivity : AppCompatActivity() {
         Lang.load(this)
         val root = vertical { setBackgroundColor(Ui.BG) }
         val backend = Officer.backend(this)
+        val tab = navTab()
+        group = intent.getStringExtra(EXTRA_GROUP) ?: ""
         root.addView(topBar(if (backend) "Customer Quotations" else "Team Visits", if (backend) "Every customer's visit and quotation" else "All sales executives",
-            right = listOf(barButton(R.drawable.ic_refresh) { load() })))
+            showBack = tab == null, right = listOf(barButton(R.drawable.ic_refresh) { load() })))
         head = vertical { setPadding(dp(16), dp(12), dp(16), dp(4)) }
         root.addView(ScrollView(this).apply {
             addView(vertical {
@@ -60,6 +63,7 @@ class TeamVisitsActivity : AppCompatActivity() {
                 addView(list)
             })
         }, lp(MATCH, 0, 1f))
+        if (tab != null) root.addView(bottomNav(tab))
         setContentView(root)
 
         if (!Officer.allVisits(this)) { finish(); return }
