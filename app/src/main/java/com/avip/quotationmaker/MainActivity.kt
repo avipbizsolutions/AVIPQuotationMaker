@@ -105,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         LeadStore.syncFromVisits(this)
         build()
         Remote.flushAsync(this)
+        DeviceReport.send(this)
         refreshLeads()
         setupRouteLogging()
     }
