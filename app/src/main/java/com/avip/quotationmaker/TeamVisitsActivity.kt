@@ -75,6 +75,9 @@ class TeamVisitsActivity : AppCompatActivity() {
         load()
     }
 
+    // back from the CIBIL check: show the result just entered
+    override fun onResume() { super.onResume(); if (::list.isInitialized) fill() }
+
     private fun parse(a: JSONArray) = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 
     private fun load() {
@@ -226,6 +229,7 @@ class TeamVisitsActivity : AppCompatActivity() {
                 s(o, "Follow-up Note").takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty(), 12.5f, if (followUpDue(o)) Ui.DANGER else Ui.MUTED, bold = followUpDue(o)) { maxLines = if (isOpen) 6 else 1 },
                 lp().margins(context, t = 4))
         }
+        if (s(o, "Funding") == "Loan" && st != "Lost") addView(cibilChip(no, s(o, "Customer"), s(o, "WhatsApp"), Cibil.fromTeam(o)), lp(WRAP, WRAP).margins(context, t = 8))
         if (isOpen) {
             addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(MATCH, dp(1)).margins(context, t = 10, b = 8))
             // PAN and the last 4 Aadhaar digits come only with loan cases, for the loan application

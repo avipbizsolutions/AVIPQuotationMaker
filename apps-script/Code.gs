@@ -103,6 +103,7 @@ function doPost(e) {
     else if (d.kind === 'leadSave') return reply(Object.assign({ ok: true }, saveLead(book, u, d.lead || {})));
     else if (d.kind === 'routePing') return reply(Object.assign({ ok: true }, routePing(book, u, d)));
     else if (d.kind === 'receipt') saveReceipt(book, u, d);
+    else if (d.kind === 'cibil') saveCibil(book, u, d);
     else if (d.kind === 'receiptDelete') {
       if (!isFounder(u)) throw new Error('Only a founder can delete a receipt.');
       removeReceipt(book, d.number, u.name);
@@ -224,6 +225,47 @@ function saveOfficer(book, d) {
   else sheet.appendRow(row);
 }
 
+// ---------------------------------------------------------------- CIBIL check (before a loan application)
+
+const CIBIL_HEADERS = ['Received', 'Visit No', 'Customer', 'Score', 'Default / Write-off', 'Checked On', 'Entered By', 'By Mobile', 'By Role', 'App Version'];
+
+/**
+ * The customer reads their own free CIBIL report on their phone; the score they show is noted here.
+ * Only the score and a yes/no for default or write-off are kept: never the report or a login.
+ * Entered by the visit's own executive, a manager, a founder or the backend team. Each entry is a new
+ * line (the latest one counts). Shown only in the team view, not on the web dashboard.
+ */
+function saveCibil(book, u, d) {
+  const no = clean(d.number, 40);
+  const sv = tab(book, 'Site Visits', VISIT_HEADERS);
+  const row = no && sv.getLastRow() > 1 ? findRow(sv, no) : -1;
+  if (row < 0) throw new Error('This visit is not in the office list yet. Try again after it has uploaded.');
+  const own = last10(sv.getRange(row, COL['Exec Mobile']).getValue()) === last10(u.mobile);
+  if (!own && !isManager(u) && !isBackend(u) && !isFounder(u)) throw new Error('You can enter the CIBIL result only for your own customers.');
+  const none = d.noHistory === true || d.noHistory === 'true';
+  const score = none ? 'No history' : Math.round(Number(d.score) || 0);
+  if (!none && !(score >= 300 && score <= 900)) throw new Error('A CIBIL score is between 300 and 900.');
+  const at = Number(d.at) > 0 ? new Date(Number(d.at)) : new Date();
+  tab(book, 'Credit Checks', CIBIL_HEADERS).appendRow([new Date(), no, clean(d.customer, 100), score,
+    (d.hasDefault === true || d.hasDefault === 'true') ? 'Yes' : 'No', at, u.name, "'" + last10(u.mobile), clean(u.role), clean(d.appVersion, 20)]);
+}
+
+/** The latest entry for each visit: { visitNo: { text, score, bad, on } }. */
+function latestCibil(book) {
+  const sh = book.getSheetByName('Credit Checks');
+  const out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  const tz = 'Asia/Kolkata';
+  sh.getRange(2, 1, sh.getLastRow() - 1, CIBIL_HEADERS.length).getValues().forEach(function (r) {
+    const no = clean(r[1]);
+    if (!no) return;
+    const on = r[5] instanceof Date ? Utilities.formatDate(r[5], tz, 'dd MMM yyyy') : clean(r[5]);
+    const bad = clean(r[4]) === 'Yes';
+    out[no] = { score: String(r[3]), bad: bad ? 'Yes' : 'No', on: on, text: String(r[3]) + (bad ? ' · default / write-off' : '') + ' · ' + on + ' · by ' + clean(r[6]) };
+  });
+  return out;
+}
+
 // ---------------------------------------------------------------- team view
 
 /** All visits of the whole team, for Sales App Role "Manager" in the Team Directory. */
@@ -235,6 +277,7 @@ function teamVisits(book, d) {
   const last = sv.getLastRow();
   const rows = last > 1 ? sv.getRange(2, 1, last - 1, VISIT_HEADERS.length).getDisplayValues() : [];
   const roles = salesRoles_();
+  const credit = latestCibil(book);
   const visits = [];
   rows.filter(r => r[COL['Visit No'] - 1]).slice(-1000).reverse().forEach(r => {
     // franchisees report to the founders: a manager does not see their visits; the backend team sees every customer
@@ -244,6 +287,8 @@ function teamVisits(book, d) {
     // PAN and the last 4 Aadhaar digits are included: managers, founders and the backend team need them for the loan application
     VISIT_HEADERS.forEach((h, i) => { if (r[i] !== '') o[h] = r[i]; });
     if (fr) o['Team'] = 'Franchisee';
+    const cc = credit[String(r[COL['Visit No'] - 1])];
+    if (cc) { o['CIBIL'] = cc.text; o['CIBIL Score'] = cc.score; o['CIBIL Default'] = cc.bad; o['CIBIL Checked'] = cc.on; }
     visits.push(o);
   });
   return { ok: true, visits: visits, viewer: founder ? 'Founder' : back ? 'Backend Team' : 'Manager' };

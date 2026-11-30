@@ -68,6 +68,8 @@ fun Activity.visitRow(v: Visit, onChanged: () -> Unit = {}): View = card(14) {
             }, lp(WRAP, WRAP).margins(context, l = 6))
         }, lp().margins(context, t = 10))
     }
+    // loan customer: the CIBIL check before the loan application
+    if (v.isLoan && v.isQuoted && v.leadStatus != "Lost") addView(cibilChip(v.number, v.name, v.mobile, null), lp(WRAP, WRAP).margins(context, t = 10))
     setOnClickListener {
         // a price-list quotation opens its own short screen; a site visit opens the full visit
         if (v.quick) startActivity(Intent(context, QuoteActivity::class.java).putExtra(QuoteActivity.EXTRA_NUMBER, v.number))
