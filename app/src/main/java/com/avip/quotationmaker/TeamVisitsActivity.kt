@@ -22,8 +22,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Every sales executive's visits, read from the office Google Sheet.
- * Only for numbers marked "Sees all team visits" in the App Users tab.
+ * Every sales executive's visits, read from the office server: for managers (own team), founders
+ * (own team and franchisees, shown apart) and the backend team (every customer, to handle the
+ * PM Surya Ghar application and the loan).
  */
 class TeamVisitsActivity : AppCompatActivity() {
 
@@ -33,6 +34,7 @@ class TeamVisitsActivity : AppCompatActivity() {
     private var query = ""
     private var status = ""
     private var exec = ""
+    private var group = "" // founders: "Own team" / "Franchisees"
     private var expanded = mutableSetOf<String>()
     private var loadedAt = 0L
     private var error = ""
@@ -47,7 +49,9 @@ class TeamVisitsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         val root = vertical { setBackgroundColor(Ui.BG) }
-        root.addView(topBar("Team Visits", "All sales executives", right = listOf(barButton(R.drawable.ic_refresh) { load() })))
+        val backend = Officer.backend(this)
+        root.addView(topBar(if (backend) "Customer Quotations" else "Team Visits", if (backend) "Every customer's visit and quotation" else "All sales executives",
+            right = listOf(barButton(R.drawable.ic_refresh) { load() })))
         head = vertical { setPadding(dp(16), dp(12), dp(16), dp(4)) }
         root.addView(ScrollView(this).apply {
             addView(vertical {
@@ -58,7 +62,7 @@ class TeamVisitsActivity : AppCompatActivity() {
         }, lp(MATCH, 0, 1f))
         setContentView(root)
 
-        if (!Officer.teamView(this)) { finish(); return }
+        if (!Officer.allVisits(this)) { finish(); return }
         try {
             if (cache.exists()) { all = parse(JSONArray(cache.readText())); loadedAt = cache.lastModified(); indexExecs() }
         } catch (_: Exception) {}
@@ -158,7 +162,9 @@ class TeamVisitsActivity : AppCompatActivity() {
             onChange { query = it.trim().lowercase(); fill() }
         })
         head.addView(chips(listOf("Open", "Converted", "Follow-up due"), status) { status = it; fill() }, lp().margins(this, t = 10))
-        val execs = all.map { ex(it) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+        // franchisees report to the founders: shown apart from the company's own team
+        if (all.any { franchise(it) }) head.addView(chips(listOf("Own team", "Franchisees"), group, 0xFF6A1B9A.toInt()) { group = it; exec = ""; buildHead(); fill() }, lp().margins(this, t = 10))
+        val execs = all.filter { inGroup(it) }.map { ex(it) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }
         if (execs.size > 1) {
             head.addView(text("Sales executive", 12f, Ui.MUTED, bold = true), lp().margins(this, t = 10))
@@ -169,10 +175,13 @@ class TeamVisitsActivity : AppCompatActivity() {
         }
     }
 
+    private fun franchise(o: JSONObject) = s(o, "Team") == "Franchisee"
+    private fun inGroup(o: JSONObject) = when (group) { "Own team" -> !franchise(o); "Franchisees" -> franchise(o); else -> true }
+
     private fun fill() {
         list.removeAllViews()
         val items = all.filter { o ->
-            when (status) {
+            inGroup(o) && when (status) {
                 "Open" -> s(o, "Lead Status").ifBlank { "Open" } == "Open"
                 "Converted" -> s(o, "Lead Status") == "Converted"
                 "Follow-up due" -> followUpDue(o)
@@ -198,6 +207,7 @@ class TeamVisitsActivity : AppCompatActivity() {
         addView(horizontal {
             gravity = Gravity.CENTER_VERTICAL
             addView(text(s(o, "Customer").ifBlank { no }, 16f, Ui.TEXT, bold = true) { maxLines = 1 }, lp(0, WRAP, 1f))
+            if (franchise(o)) addView(tag("FRANCHISEE", 0xFF6A1B9A.toInt()), lp(WRAP, WRAP).margins(context, r = 6))
             addView(tag(st, if (st == "Converted") Ui.BLUE else if (followUpDue(o)) Ui.DANGER else Ui.BRAND))
         })
         addView(text(listOf(nice(o, "Visit Date"), ex(o), s(o, "District")).filter { it.isNotBlank() }.joinToString("  ·  "), 12.5f, Ui.MUTED),
@@ -226,12 +236,41 @@ class TeamVisitsActivity : AppCompatActivity() {
             }, lp(WRAP, WRAP).margins(context, r = 8))
             val phone = s(o, "WhatsApp").filter { it.isDigit() }
             if (phone.length >= 10) act("Call", Ui.BRAND) { openLink(Uri.parse("tel:$phone")) }
-            s(o, "Quotation PDF").takeIf { it.startsWith("http") }?.let { u -> act("Quotation", Ui.BLUE) { openDrive(u) } }
-            s(o, "Site Report PDF").takeIf { it.startsWith("http") }?.let { u -> act("Report", 0xFF6A1B9A.toInt()) { openDrive(u) } }
+            s(o, "Quotation PDF").takeIf { it.startsWith("http") }?.let { u -> act("Quotation", Ui.BLUE) { openPdf(no, "quotation", u) } }
+            s(o, "Site Report PDF").takeIf { it.startsWith("http") }?.let { u -> act("Report", 0xFF6A1B9A.toInt()) { openPdf(no, "report", u) } }
             s(o, "Map").takeIf { it.startsWith("http") }?.let { u -> act("Map", Ui.SUN) { openLink(Uri.parse(u)) } }
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(actions) }, lp().margins(context, t = 10))
         }
         setOnClickListener { if (isOpen) expanded -= no else expanded += no; fill() }
+    }
+
+    /**
+     * Opens a visit's PDF. Files kept on the office server are fetched through the app (no browser login);
+     * older ones still in Google Drive open in the browser as before.
+     */
+    private fun openPdf(number: String, which: String, link: String) {
+        if (link.contains("drive.google.com") || link.contains("docs.google.com")) { openDrive(link); return }
+        android.widget.Toast.makeText(this, L("Opening the PDF…"), android.widget.Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            var problem = ""
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val r = Remote.visitFile(this@TeamVisitsActivity, number, which)
+                    val data = r.optString("data")
+                    if (data.isBlank()) null else {
+                        val dir = File(File(cacheDir, "shared"), "office").apply { mkdirs() } // under the app's shareable cache folder
+                        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }?.forEach { it.delete() }
+                        File(dir, "${which}_${number.replace(Regex("[^A-Za-z0-9-]"), "_")}.pdf").apply { writeBytes(android.util.Base64.decode(data, android.util.Base64.DEFAULT)) }
+                    }
+                } catch (e: Exception) { problem = e.message ?: "Could not open the PDF"; null }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            when {
+                file != null -> VisitStore.open(this@TeamVisitsActivity, file)
+                problem.isNotBlank() -> android.widget.Toast.makeText(this@TeamVisitsActivity, L(problem), android.widget.Toast.LENGTH_LONG).show()
+                else -> openLink(Uri.parse(link)) // an older file: the office sent only its link
+            }
+        }
     }
 
     // ---- Google account for Drive PDFs ----

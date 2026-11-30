@@ -40,15 +40,19 @@ class PriceListActivity : AppCompatActivity() {
             addView(text("See all ›", 13.5f, Ui.BRAND, bold = true))
             setOnClickListener { startActivity(Intent(context, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true)) }
         }, lp().margins(this, b = 12))
-        body.addView(typeSwitch(type, customOn = custom, onCustom = { custom = true; fill() }) { type = it; custom = false; kw = ""; fill() })
+        // the backend team reads the price list; quotations are made by the sales people
+        val canQuote = !Officer.backend(this)
+        if (!canQuote) custom = false
+        body.addView(typeSwitch(type, customOn = custom, onCustom = if (canQuote) ({ custom = true; fill() }) else null) { type = it; custom = false; kw = ""; fill() })
         if (custom) { customSection(); return }
         val list = Catalog.of(type)
         val sizes = list.map { it.kw }.distinct().sorted().map { Fmt.num(it) + " kW" }
         body.addView(chips(sizes, kw) { kw = it; fill() }, lp().margins(this, t = 12, b = 4))
         list.filter { kw.isBlank() || Fmt.num(it.kw) + " kW" == kw }.forEach { p ->
-            body.addView(packageCard(p, selected = false, recommended = false, onQuote = {
+            val quote: (() -> Unit)? = if (canQuote) ({
                 startActivity(Intent(this, QuoteActivity::class.java).putExtra(QuoteActivity.EXTRA_PACKAGE, p.toJson().toString()))
-            }) {}, lp().margins(this, t = 12))
+            }) else null
+            body.addView(packageCard(p, selected = false, recommended = false, onQuote = quote) {}, lp().margins(this, t = 12))
         }
     }
 

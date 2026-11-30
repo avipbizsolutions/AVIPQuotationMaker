@@ -161,9 +161,17 @@ object LeadStore {
         return (0 until arr.length()).map { arr.getJSONObject(it) }.map { it.optString("name") to it.optString("mobile") }
     }
 
+    /** Mobiles (10 digits) of the franchisees in that list. Only a founder's list has them. */
+    fun franchisees(c: Context): Set<String> {
+        val arr = try { JSONArray(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("team", "[]")) } catch (_: Exception) { JSONArray() }
+        return (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("role") == "Franchisee" }
+            .map { it.optString("mobile").filter { ch -> ch.isDigit() }.takeLast(10) }.toSet()
+    }
+
     /** Leads of this phone's user (managers see everyone's on the Team screen). */
     fun mine(c: Context): List<Lead> {
         val me = Officer.mobile(c).filter { it.isDigit() }.takeLast(10)
+        if (Officer.backend(c)) return all(c) // the office sends the backend team only the leads it entered
         return all(c).filter { l -> l.execMobile.filter { it.isDigit() }.takeLast(10) == me || (l.execMobile.isBlank() && l.createdBy == Officer.name(c)) }
     }
 

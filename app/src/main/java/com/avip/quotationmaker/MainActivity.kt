@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity() {
         val inner = vertical { setPadding(dp(16), 0, dp(16), 0) }
         content.addView(inner)
         if (Officer.founderOnly(this)) { founderHome(inner); return }
+        if (Officer.backend(this)) { backendHome(inner); return }
 
         // Main actions: a new lead, a visit to book, a site visit
         inner.addView(horizontal {
@@ -257,6 +258,49 @@ class MainActivity : AppCompatActivity() {
         } else {
             visits.filter { it !in due }.take(4).forEach { inner.addView(visitRow(it) { build() }, lp().margins(this, b = 10)) }
         }
+    }
+
+    /** Home for Sales App Role "Backend Team": enter leads, see what was entered, read every customer's quotation. */
+    private fun backendHome(inner: LinearLayout) {
+        fun tile(title: String, sub: String, iconRes: Int, tint: Int, open: () -> Unit) = horizontal {
+            background = rounded(Color.WHITE, dpf(18f), Ui.LINE, dp(1))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            foreground = context.ripple()
+            gravity = Gravity.CENTER_VERTICAL
+            addView(badge(iconRes, tint, 42, square = true))
+            addView(vertical {
+                addView(text(title, 15.5f, Ui.TEXT, bold = true))
+                addView(text(sub, 12f, Ui.MUTED))
+            }, lp(0, WRAP, 1f).margins(context, l = 12))
+            addView(text("›", 28f, Ui.BRAND, bold = true))
+            setOnClickListener { open() }
+        }
+        inner.addView(pillButton(tr("नई Lead", "New lead"), Ui.SUN, Ui.TEXT, heightDp = 58, iconRes = R.drawable.ic_plus) {
+            startActivity(Intent(this, LeadFormActivity::class.java))
+        }, lp().margins(this, t = 18, b = 14))
+        val mine = LeadStore.all(this)
+        val waiting = mine.count { it.execMobile.isBlank() && it.isOpen }
+        inner.addView(tile(tr("मेरी डाली Leads", "Leads I entered"), "${mine.size} leads" + if (waiting > 0) " · $waiting waiting to be assigned" else "", R.drawable.ic_person, Ui.BLUE) {
+            startActivity(Intent(this, LeadsActivity::class.java).putExtra(LeadsActivity.EXTRA_ALL, true))
+        }, lp().margins(this, b = 10))
+        inner.addView(tile("Customer Quotations", "Every customer's visit, quotation and loan details", R.drawable.ic_history, Ui.BRAND_DARK) {
+            startActivity(Intent(this, TeamVisitsActivity::class.java))
+        }, lp().margins(this, b = 16))
+        inner.addView(horizontal {
+            addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {
+                startActivity(Intent(context, PriceListActivity::class.java))
+            }, lp(0, WRAP, 1f).margins(context, r = 10))
+            addView(shortcut("Documents", tr("Brochure, rate card, forms", "Brochures, rate card, forms"), R.drawable.ic_grid, 0xFF0E6B3A.toInt()) {
+                startActivity(Intent(context, DocumentsActivity::class.java))
+            }, lp(0, WRAP, 1f))
+        }, lp().margins(this, b = 14))
+        val note = Catalog.settings["announcement"]
+        if (note.isNotBlank()) inner.addView(horizontal {
+            background = rounded(Ui.SUN_LIGHT, dpf(14f), Ui.SUN, dp(1))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            addView(icon(R.drawable.ic_bolt, Ui.SUN, 22))
+            addView(text(note, 13.5f, Ui.TEXT), lp(0, WRAP, 1f).margins(context, l = 10))
+        }, lp().margins(this, b = 14))
     }
 
     /** Home for Sales App Role "Founder": the team's work, the price list and documents. Nothing of their own. */

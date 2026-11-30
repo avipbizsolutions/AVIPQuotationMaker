@@ -221,8 +221,11 @@ class LeadFormActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Lang.load(this)
         val id = intent.getStringExtra(LeadActivity.EXTRA_ID)
+        val backend = Officer.backend(this)
         lead = id?.let { LeadStore.get(this, it) }?.also { isNew = false } ?: Lead(Lead.newId(this)).apply {
-            exec = Officer.name(this@LeadFormActivity); execMobile = Officer.mobile(this@LeadFormActivity)
+            // the backend team's lead waits for a manager or founder to assign it
+            if (!backend) { exec = Officer.name(this@LeadFormActivity); execMobile = Officer.mobile(this@LeadFormActivity) }
+            else createdBy = Officer.name(this@LeadFormActivity)
         }
         lateinit var name: EditText; lateinit var mobile: EditText; lateinit var area: EditText; lateinit var bill: EditText
         lateinit var refBy: EditText; lateinit var notes: EditText
@@ -238,14 +241,18 @@ class LeadFormActivity : AppCompatActivity() {
             if (isNew) lead.add("created", tr("Lead आई · ", "Lead added · ") + lead.source + if (lead.referredBy.isNotBlank()) " (${lead.referredBy})" else "", Officer.name(this))
             else lead.add("edit", tr("Details बदले", "Details changed"), Officer.name(this))
             LeadStore.save(this, lead)
-            if (thenBook) startActivity(Intent(this, BookVisitActivity::class.java).putExtra(LeadActivity.EXTRA_ID, lead.id))
+            if (backend) { if (isNew) toast(tr("Lead office को भेजी गई — Manager assign करेंगे", "Lead sent. A manager or founder will assign it.")) }
+            else if (thenBook) startActivity(Intent(this, BookVisitActivity::class.java).putExtra(LeadActivity.EXTRA_ID, lead.id))
             else if (isNew) startActivity(Intent(this, LeadActivity::class.java).putExtra(LeadActivity.EXTRA_ID, lead.id))
             finish()
         }
         val body = leadScreen(if (isNew) tr("नई Lead", "New lead") else tr("Lead बदलें", "Edit lead"), tr("Mobile से duplicate check", "Duplicate check by mobile"),
             bottom = horizontal {
-                addView(pillButton("Save", Ui.BRAND_LIGHT, Ui.BRAND, heightDp = 52) { save(false) }, lp(0, WRAP, 1f).margins(context, r = 8))
-                addView(pillButton(tr("Save + Visit book", "Save + book visit"), Ui.SUN, Ui.TEXT, heightDp = 52) { save(true) }, lp(0, WRAP, 1.3f))
+                if (backend) addView(pillButton("Save", Ui.BRAND, heightDp = 52) { save(false) }, lp(0, WRAP, 1f))
+                else {
+                    addView(pillButton("Save", Ui.BRAND_LIGHT, Ui.BRAND, heightDp = 52) { save(false) }, lp(0, WRAP, 1f).margins(context, r = 8))
+                    addView(pillButton(tr("Save + Visit book", "Save + book visit"), Ui.SUN, Ui.TEXT, heightDp = 52) { save(true) }, lp(0, WRAP, 1.3f))
+                }
             })
         body.addView(text(req(tr("ज़रूरी", "Required")), 12f, Ui.MUTED) { gravity = Gravity.END }, lp())
         body.addView(card(14) {
@@ -276,10 +283,16 @@ class LeadFormActivity : AppCompatActivity() {
         if (Officer.teamView(this)) body.addView(card(14) {
             addView(label(tr("Executive (कौन देखेगा)", "Executive (who handles it)")), lp().margins(context, b = 6))
             val team = LeadStore.team(this@LeadFormActivity)
-            val opts = listOf(tr("बिना executive", "Unassigned")) + team.map { it.first }
-            addView(chips(opts, lead.exec.ifBlank { opts[0] }) { pick ->
-                val p = team.firstOrNull { it.first == pick }
-                lead.exec = p?.first ?: ""; lead.execMobile = p?.second ?: ""
+            val fr = LeadStore.franchisees(this@LeadFormActivity)
+            fun shown(p: Pair<String, String>) = p.first + if (p.second.filter { it.isDigit() }.takeLast(10) in fr) " (Franchisee)" else ""
+            val opts = listOf(tr("बिना executive", "Unassigned")) + team.map { shown(it) }
+            val now = team.firstOrNull { it.first == lead.exec }?.let { shown(it) } ?: lead.exec.ifBlank { opts[0] }
+            addView(android.widget.HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(chips(opts, now) { pick ->
+                    val p = team.firstOrNull { shown(it) == pick }
+                    lead.exec = p?.first ?: ""; lead.execMobile = p?.second ?: ""
+                })
             })
         })
     }
@@ -769,10 +782,15 @@ class TeamLeadsActivity : AppCompatActivity() {
         }, lp().margins(this, b = 10))
         // per executive
         val monthStart = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
-        val byExec = all.filter { it.execMobile.isNotBlank() }.groupBy { it.execMobile.filter { c -> c.isDigit() }.takeLast(10) }
-        body.addView(card(14) {
-            addView(text(tr("Executive pipeline", "Executive pipeline"), 15f, Ui.TEXT, bold = true), lp().margins(context, b = 6))
-            addView(row("Executive", tr("खुली", "Open"), "Visit", "Quote", tr("Booked*", "Booked*"), Ui.MUTED, true))
+        val grouped = all.filter { it.execMobile.isNotBlank() }.groupBy { it.execMobile.filter { c -> c.isDigit() }.takeLast(10) }
+        // franchisees report to the founders: their pipeline is shown on its own (a manager's list has none)
+        val frMobiles = LeadStore.franchisees(this)
+        listOf(false, true).forEach { franchise ->
+          val byExec = grouped.filterKeys { (it in frMobiles) == franchise }
+          if (franchise && byExec.isEmpty()) return@forEach
+          body.addView(card(14) {
+            addView(text(if (franchise) "Franchisee pipeline" else tr("Executive pipeline", "Executive pipeline"), 15f, Ui.TEXT, bold = true), lp().margins(context, b = 6))
+            addView(row(if (franchise) "Franchisee" else "Executive", tr("खुली", "Open"), "Visit", "Quote", tr("Booked*", "Booked*"), Ui.MUTED, true))
             byExec.entries.sortedByDescending { e -> e.value.count { it.isOpen } }.forEach { (mob, ls) ->
                 addView(row(ls.first().exec.substringBefore(' '), "${ls.count { it.isOpen }}", "${ls.count { it.stage == Lead.VISIT }}",
                     "${ls.count { it.stage == Lead.QUOTED || it.stage == Lead.NEGOTIATION }}", "${ls.count { it.stage == Lead.BOOKED && it.updatedAt >= monthStart }}", Ui.TEXT, false).apply {
@@ -781,7 +799,8 @@ class TeamLeadsActivity : AppCompatActivity() {
                 })
             }
             addView(text(tr("* इस महीने · tap करके उस executive की leads", "* this month · tap a row for that executive's leads"), 11.5f, Ui.MUTED), lp().margins(context, t = 6))
-        }, lp().margins(this, b = 10))
+          }, lp().margins(this, b = 10))
+        }
         val overdue = all.filter { it.callOverdue }
         if (overdue.isNotEmpty()) body.addView(card(14) {
             background = rounded(Color.WHITE, dpf(16f), 0xFFF2C4BF.toInt(), dp(1))
@@ -805,8 +824,9 @@ class TeamLeadsActivity : AppCompatActivity() {
     private fun assign(l: Lead) {
         val team = LeadStore.team(this)
         if (team.isEmpty()) { toast(tr("Team list नहीं मिली — refresh करें", "Team list not loaded: refresh first")); return }
+        val fr = LeadStore.franchisees(this)
         AlertDialog.Builder(this).setTitle(tr("${l.name} किसे दें?", "Assign ${l.name} to…"))
-            .setItems(team.map { it.first }.toTypedArray()) { _, i ->
+            .setItems(team.map { it.first + if (it.second.filter { ch -> ch.isDigit() }.takeLast(10) in fr) "  ·  Franchisee" else "" }.toTypedArray()) { _, i ->
                 l.exec = team[i].first; l.execMobile = team[i].second
                 l.add("assign", tr("Assign: ", "Assigned to ") + l.exec, Officer.name(this))
                 LeadStore.save(this, l)

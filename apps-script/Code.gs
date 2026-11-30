@@ -26,7 +26,9 @@
  * and AUTH_URL and AUTH_KEY added in Project Settings → Script properties.
  * Everyone with a "Sales App Role" in the directory can use the app; role "Manager"
  * also sees every executive's visits (Team Visits screen); role "Founder" sees only the
- * team's work (no visits or leads of their own). Every upload carries the
+ * team's work (no visits or leads of their own); role "Franchisee" works like an executive
+ * but is seen by the founders only; role "Backend Team" enters leads and reads every
+ * customer's quotation details. Every upload carries the
  * phone's login, so the executive's name and mobile always come from the directory.
  *
  * Converted visits with an installation date are also sent to AVIP Solar Installation
@@ -85,6 +87,7 @@ function doPost(e) {
     d.officerMobile = u.mobile;
     d.user = u;
     if (d.kind === 'team') return reply(teamVisits(SpreadsheetApp.getActiveSpreadsheet(), d)); // read only: no lock
+    if (d.kind === 'visitFile') return reply(visitFile(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // a quotation or report PDF, read only
     if (d.kind === 'leads') return reply(leadsFor(SpreadsheetApp.getActiveSpreadsheet(), u));
     if (d.kind === 'leadCheck') return reply(leadCheck(SpreadsheetApp.getActiveSpreadsheet(), u, d));
     if (d.kind === 'routeReport') return reply(routeReport(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // founders only, read only
@@ -219,17 +222,47 @@ function saveOfficer(book, d) {
 
 /** All visits of the whole team, for Sales App Role "Manager" in the Team Directory. */
 function teamVisits(book, d) {
-  if (!isManager(d.user)) return { ok: false, error: 'Team view is only for Sales App Role "Manager" or "Founder". Ask the office.' };
+  const founder = isFounder(d.user), back = isBackend(d.user);
+  if (!founder && !back && !isManager(d.user)) return { ok: false, error: 'Team view is only for Sales App Role "Manager", "Founder" or "Backend Team". Ask the office.' };
 
   const sv = tab(book, 'Site Visits', VISIT_HEADERS);
   const last = sv.getLastRow();
   const rows = last > 1 ? sv.getRange(2, 1, last - 1, VISIT_HEADERS.length).getDisplayValues() : [];
-  const visits = rows.filter(r => r[COL['Visit No'] - 1]).slice(-1000).reverse().map(r => {
+  const roles = salesRoles_();
+  const visits = [];
+  rows.filter(r => r[COL['Visit No'] - 1]).slice(-1000).reverse().forEach(r => {
+    // franchisees report to the founders: a manager does not see their visits; the backend team sees every customer
+    const fr = roles[last10(r[COL['Exec Mobile'] - 1])] === 'Franchisee';
+    if (fr && !founder && !back) return;
     const o = {};
     VISIT_HEADERS.forEach((h, i) => { if (PRIVATE_COLUMNS.indexOf(h) < 0 && r[i] !== '') o[h] = r[i]; });
-    return o;
+    if (fr) o['Team'] = 'Franchisee';
+    visits.push(o);
   });
-  return { ok: true, visits: visits };
+  return { ok: true, visits: visits, viewer: founder ? 'Founder' : back ? 'Backend Team' : 'Manager' };
+}
+
+/**
+ * One visit's Quotation or Site Report PDF, for the people who may see that visit: its own executive,
+ * managers (not a franchisee's), founders and the backend team. The phone opens it without a browser login.
+ */
+function visitFile(book, u, d) {
+  const sv = tab(book, 'Site Visits', VISIT_HEADERS);
+  const row = findRow(sv, clean(d.number));
+  if (row < 0) return { ok: false, error: 'This visit is not in the office records.' };
+  const r = sv.getRange(row, 1, 1, VISIT_HEADERS.length).getValues()[0];
+  const mob = r[COL['Exec Mobile'] - 1];
+  const fr = salesRoles_()[last10(mob)] === 'Franchisee';
+  if (!(isFounder(u) || isBackend(u) || sameMobile(mob, u.mobile) || (isManager(u) && !fr))) return { ok: false, error: 'This visit belongs to another team.' };
+  const url = clean(r[COL[d.which === 'report' ? 'Site Report PDF' : 'Quotation PDF'] - 1], 400);
+  if (!url) return { ok: false, error: 'This PDF has not reached the office yet.' };
+  const id = (url.match(/[-\w]{25,}/) || [])[0];
+  try {
+    const blob = DriveApp.getFileById(id).getBlob();
+    return { ok: true, name: blob.getName(), mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
+  } catch (err) {
+    return { ok: true, url: url }; // an older file that is still in Google Drive: the phone opens the link
+  }
 }
 
 /** Visit numbers removed by a founder from the ERP dashboard ("Deleted Visits" tab, column C). Newest 500. */
@@ -397,6 +430,17 @@ function reply(obj) {
 
 // Sales App Role "Founder" sees the whole team like a Manager; in the app a Founder has no visits or leads of their own.
 function isManager(u) { const r = clean(u && u.role); return r === 'Manager' || r === 'Founder'; }
+// "Backend Team": enters leads for the managers and founders to assign, and reads every customer's quotation
+// details for the PM Surya Ghar application and the loan. "Franchisee": works like a Sales Executive but reports
+// to the founders only, so managers do not see a franchisee's leads or visits.
+function isBackend(u) { return clean(u && u.role) === 'Backend Team'; }
+/** Mobile (last 10 digits) → Sales App Role, from the team directory (cached there for a few minutes). */
+function salesRoles_() {
+  const out = {};
+  try { authUsers_('sales').forEach(function (p) { const m = last10(p.mobile); if (m) out[m] = clean(p.role); }); } catch (_) {}
+  return out;
+}
+function isFranchiseMobile(m) { return salesRoles_()[last10(m)] === 'Franchisee'; }
 function sameMobile(a, b) { return last10(a) !== '' && last10(a) === last10(b); }
 
 function leadRows(book) {
@@ -428,7 +472,11 @@ function leadOut(r) {
 }
 
 function canSee(u, l) {
-  return isManager(u) || sameMobile(l.execMobile, u.mobile) || (!l.execMobile && clean(l.createdBy) === clean(u.name));
+  if (isFounder(u)) return true;
+  if (isManager(u)) return !isFranchiseMobile(l.execMobile); // a franchisee's leads are for the founders
+  if (sameMobile(l.execMobile, u.mobile)) return true;
+  // what the person entered: until it is assigned; the backend team keeps seeing its entries afterwards
+  return clean(l.createdBy) === clean(u.name) && (!l.execMobile || isBackend(u));
 }
 
 /** The person's leads (managers: everyone's, and the team list for assigning). */
@@ -436,9 +484,13 @@ function leadsFor(book, u) {
   const list = leadRows(book).rows.map(function (x) { return leadOut(x.v); }).filter(function (l) { return canSee(u, l); });
   const out = { ok: true, leads: list.slice(-3000), manager: isManager(u) };
   if (isManager(u)) {
+    // who a lead can be given to: executives and managers; franchisees only by a founder
+    const founder = isFounder(u);
     try {
-      out.team = authUsers_('sales').filter(function (p) { return clean(p.name); })
-        .map(function (p) { return { name: clean(p.name), mobile: clean(p.mobile), role: clean(p.role) }; });
+      out.team = authUsers_('sales').filter(function (p) {
+        const r = clean(p.role);
+        return clean(p.name) && r !== 'Backend Team' && r !== 'Founder' && (r !== 'Franchisee' || founder);
+      }).map(function (p) { return { name: clean(p.name), mobile: clean(p.mobile), role: clean(p.role) }; });
     } catch (_) { out.team = []; }
   }
   return out;
@@ -466,9 +518,14 @@ function saveLead(book, u, l) {
   const old = hit ? leadOut(hit.v) : null;
   if (old && !canSee(u, old)) throw new Error('This lead belongs to ' + (old.exec || 'another executive') + '.');
   let exec = clean(l.exec), execMobile = clean(l.execMobile);
-  if (!isManager(u)) {
+  if (isBackend(u)) {
+    // the backend team only enters leads: a new one waits for a manager or founder to assign it
+    exec = old ? old.exec : ''; execMobile = old ? old.execMobile : '';
+  } else if (!isManager(u)) {
     if (old) { exec = old.exec || u.name; execMobile = old.execMobile || u.mobile; }
     else { exec = u.name; execMobile = u.mobile; }
+  } else if (execMobile && isFranchiseMobile(execMobile) && !isFounder(u) && !(old && sameMobile(old.execMobile, execMobile))) {
+    throw new Error('Only a founder can assign a lead to a franchisee.');
   }
   const stage = STAGES.indexOf(clean(l.stage)) >= 0 ? clean(l.stage) : (old ? old.stage : 'New');
   // history: keep everything already there, add new entries

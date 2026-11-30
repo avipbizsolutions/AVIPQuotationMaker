@@ -70,6 +70,15 @@ object Officer {
      */
     fun founderOnly(c: Context) = role(c) == "Founder"
 
+    /** Sales App Role "Backend Team": enters leads for others to assign and reads every customer's quotation details. */
+    fun backend(c: Context) = role(c) == "Backend Team"
+
+    /** Sales App Role "Franchisee": works like a Sales Executive, reports to the founders. */
+    fun franchisee(c: Context) = role(c) == "Franchisee"
+
+    /** May open the list of every customer's visits and quotations. */
+    fun allVisits(c: Context) = teamView(c) || backend(c)
+
     fun installId(c: Context): String {
         val prefs = p(c)
         prefs.getString("install_id", null)?.let { return it }
@@ -378,6 +387,9 @@ object Remote {
 
     /** Every executive's visits from the office sheet. Throws with a readable message on failure. */
     fun teamVisits(c: Context): JSONArray = call(c, "team").optJSONArray("visits") ?: JSONArray()
+
+    /** A visit's Quotation ("quotation") or Site Report ("report") PDF from the office: {name, mime, data} or {url}. Blocking. */
+    fun visitFile(c: Context, number: String, which: String): JSONObject = call(c, "visitFile", JSONObject().put("number", number).put("which", which))
 
     /**
      * One request to the office web app (login, PIN, team view…). Blocking: run it off the
