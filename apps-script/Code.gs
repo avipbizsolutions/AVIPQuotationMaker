@@ -36,7 +36,7 @@
  */
 const SHARED_KEY = 'avip-quote-7Qm4'; // must match Remote.kt
 const FOLDER_NAME = 'AVIP Site Visits';
-// never sent to phones, even for the team view
+// customer identity details: sent only in the team view (managers, founders, backend team), for loan applications
 const PRIVATE_COLUMNS = ['PAN', 'Aadhaar (last 4)'];
 
 const VISIT_HEADERS = [
@@ -235,7 +235,8 @@ function teamVisits(book, d) {
     const fr = roles[last10(r[COL['Exec Mobile'] - 1])] === 'Franchisee';
     if (fr && !founder && !back) return;
     const o = {};
-    VISIT_HEADERS.forEach((h, i) => { if (PRIVATE_COLUMNS.indexOf(h) < 0 && r[i] !== '') o[h] = r[i]; });
+    // PAN and the last 4 Aadhaar digits are included: managers, founders and the backend team need them for the loan application
+    VISIT_HEADERS.forEach((h, i) => { if (r[i] !== '') o[h] = r[i]; });
     if (fr) o['Team'] = 'Franchisee';
     visits.push(o);
   });

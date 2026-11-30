@@ -40,9 +40,7 @@ class PriceListActivity : AppCompatActivity() {
             addView(text("See all ›", 13.5f, Ui.BRAND, bold = true))
             setOnClickListener { startActivity(Intent(context, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true)) }
         }, lp().margins(this, b = 12))
-        // the backend team reads the price list; quotations are made by the sales people
-        val canQuote = !Officer.backend(this)
-        if (!canQuote) custom = false
+        val canQuote = true // every Sales App Role can quote from the price list, the backend team included
         body.addView(typeSwitch(type, customOn = custom, onCustom = if (canQuote) ({ custom = true; fill() }) else null) { type = it; custom = false; kw = ""; fill() })
         if (custom) { customSection(); return }
         val list = Catalog.of(type)

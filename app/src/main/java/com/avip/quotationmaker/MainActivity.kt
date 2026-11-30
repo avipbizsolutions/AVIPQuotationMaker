@@ -285,6 +285,12 @@ class MainActivity : AppCompatActivity() {
         }, lp().margins(this, b = 10))
         inner.addView(tile("Customer Quotations", "Every customer's visit, quotation and loan details", R.drawable.ic_history, Ui.BRAND_DARK) {
             startActivity(Intent(this, TeamVisitsActivity::class.java))
+        }, lp().margins(this, b = 10))
+        // quotations the backend team made itself from the Price List
+        val quotes = VisitStore.mine(this).count { it.quick }
+        inner.addView(tile("My quotations", if (quotes > 0) "$quotes made from the Price List" else "Make one from the Price List below (Quote button)", R.drawable.ic_history, 0xFF6A1B9A.toInt()) {
+            if (quotes > 0) startActivity(Intent(this, HistoryActivity::class.java).putExtra(HistoryActivity.EXTRA_QUOTES, true))
+            else startActivity(Intent(this, PriceListActivity::class.java))
         }, lp().margins(this, b = 16))
         inner.addView(horizontal {
             addView(shortcut("Price List", "All systems & prices", R.drawable.ic_grid, Ui.BLUE) {

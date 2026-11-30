@@ -224,8 +224,9 @@ class TeamVisitsActivity : AppCompatActivity() {
         }
         if (isOpen) {
             addView(View(context).apply { setBackgroundColor(Ui.LINE) }, lp(MATCH, dp(1)).margins(context, t = 10, b = 8))
+            // PAN and the last 4 Aadhaar digits come only with loan cases, for the loan application
             listOf("Visit No", "WhatsApp", "Address", "PIN", "CA No", "DISCOM", "Sanctioned Load (kW)", "Monthly Bill", "Roof", "Structure",
-                "kWp", "List Price", "Discount", "Funding", "Loan Amount", "EMI", "Loan Years", "Calls", "Last Call", "Exec Mobile", "Site Notes")
+                "kWp", "List Price", "Discount", "Funding", "Loan Amount", "EMI", "Loan Years", "PAN", "Aadhaar (last 4)", "Calls", "Last Call", "Exec Mobile", "Site Notes")
                 .forEach { k -> s(o, k).takeIf { it.isNotBlank() && it != "0" }?.let { addView(kv(k, it), lp().margins(context, b = 3)) } }
             val actions = horizontal { }
             fun act(label: String, color: Int, go: () -> Unit) = actions.addView(text(label, 13f, Color.WHITE, bold = true) {

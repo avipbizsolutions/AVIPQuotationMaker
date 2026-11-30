@@ -70,7 +70,7 @@ object Officer {
      */
     fun founderOnly(c: Context) = role(c) == "Founder"
 
-    /** Sales App Role "Backend Team": enters leads for others to assign and reads every customer's quotation details. */
+    /** Sales App Role "Backend Team": enters leads for others to assign, reads every customer's quotation details, and can quote from the Price List. */
     fun backend(c: Context) = role(c) == "Backend Team"
 
     /** Sales App Role "Franchisee": works like a Sales Executive, reports to the founders. */
