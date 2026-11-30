@@ -38,7 +38,10 @@ class QuoteActivity : AppCompatActivity() {
     private var district = ""
     private var funding = "Own fund"
     private var discount = ""
+    private var followUpAt = 0L // optional: reminder at 10 AM on the chosen day, and the visit shows under follow-ups due
+    private var followUpNote = ""
     private var busy = false
+    private val notifPerm = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +56,8 @@ class QuoteActivity : AppCompatActivity() {
             name = old.name; mobile = old.mobile; address = old.address; district = old.district
             funding = old.funding.ifBlank { "Own fund" }
             discount = if (old.discount > 0) old.discount.roundToLong().toString() else ""
+            followUpAt = if (old.leadStatus == "Open") old.followUpAt else 0L
+            followUpNote = old.followUpNote
         }
         val root = vertical { setBackgroundColor(Ui.BG) }
         root.addView(topBar("Quotation", "${Fmt.one(pkg.kwp)} kWp ${pkg.type.label} · ${pkg.name}"))
@@ -105,6 +110,32 @@ class QuoteActivity : AppCompatActivity() {
                 addView(text("No discount allowed on this system.", 12.5f, Ui.MUTED), lp().margins(context, t = 10))
             }
         }, lp().margins(this, t = 12))
+        // follow-up: optional
+        body.addView(card(14) {
+            addView(text("Follow-up (optional)", 15f, Ui.TEXT, bold = true))
+            val fmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy", java.util.Locale.ENGLISH)
+            val label = text("", 14f, Ui.BRAND, bold = true) { setPadding(0, dp(10), 0, dp(4)) }
+            val clear = text("Remove date", 13f, Ui.DANGER, bold = true) { setPadding(0, dp(6), 0, dp(2)) }
+            fun paint() {
+                label.text = L(if (followUpAt > 0) "Call back on ${fmt.format(java.util.Date(followUpAt))}  (tap to change)" else "No follow-up date  (tap to pick)")
+                clear.visibility = if (followUpAt > 0) android.view.View.VISIBLE else android.view.View.GONE
+            }
+            label.setOnClickListener {
+                val c = java.util.Calendar.getInstance()
+                if (followUpAt > 0) c.timeInMillis = followUpAt else c.add(java.util.Calendar.DAY_OF_MONTH, 2)
+                android.app.DatePickerDialog(this@QuoteActivity, { _, y, m, d ->
+                    followUpAt = Reminders.tenAm(java.util.Calendar.getInstance().apply { set(y, m, d) }.timeInMillis)
+                    paint()
+                }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).apply {
+                    datePicker.minDate = System.currentTimeMillis() - 1000
+                }.show()
+            }
+            clear.setOnClickListener { followUpAt = 0L; paint() }
+            addView(label); addView(clear, lp(WRAP, WRAP))
+            paint()
+            field(this, "Note for the call", followUpNote, "e.g. discuss with family, call after 5 PM", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, maxLen = 200) { followUpNote = it }
+            addView(text("With a date, the phone reminds you at 10 AM that day and the quotation shows under Follow-ups due.", 12f, Ui.MUTED), lp().margins(context, t = 6))
+        }, lp().margins(this, t = 12))
         body.addView(pillButton("Create quotation PDF", Ui.BRAND, heightDp = 54) { create() }, lp().margins(this, t = 16))
     }
 
@@ -129,9 +160,14 @@ class QuoteActivity : AppCompatActivity() {
             if (officerName.isBlank()) officerName = Officer.name(this@QuoteActivity)
             if (officerMobile.isBlank()) officerMobile = Officer.mobile(this@QuoteActivity)
             if (siteNotes.isBlank()) siteNotes = NOTE
+            if (leadStatus == "Open") { followUpAt = this@QuoteActivity.followUpAt; followUpNote = this@QuoteActivity.followUpNote.trim() }
             if (quotedAt == 0L) quotedAt = System.currentTimeMillis()
             updatedAt = System.currentTimeMillis()
         }
+        // the reminder is a notification: ask once on newer Android
+        if (visit.followUpAt > 0 && android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         busy = true
         val dialog = AlertDialog.Builder(this).setMessage(L("Creating PDFs…")).setCancelable(false).show()
         val app = applicationContext
@@ -146,6 +182,7 @@ class QuoteActivity : AppCompatActivity() {
             VisitStore.save(app, visit)
             Remote.queue(app, Remote.visitSummary(app, visit))
             Remote.queueFiles(app, visit)
+            Reminders.schedule(app, visit) // sets, moves or cancels the 10 AM reminder
             if (!isDestroyed && !isFinishing) { ready(); toast("Quotation ready") }
         }
     }
@@ -161,6 +198,7 @@ class QuoteActivity : AppCompatActivity() {
             addView(text("Quotation ready", 18f, Ui.TEXT, bold = true), lp(WRAP, WRAP).margins(context, t = 10))
             addView(text("${visit.name} · ${visit.number}", 13f, Ui.MUTED) { gravity = Gravity.CENTER }, lp(WRAP, WRAP).margins(context, t = 2))
             addView(text(Fmt.inr(visit.finalPrice) + if (visit.discount > 0) "  (discount ${Fmt.inr(visit.discount)})" else "", 16f, Ui.BRAND_DARK, bold = true), lp(WRAP, WRAP).margins(context, t = 8))
+            if (visit.followUpAt > 0 && visit.leadStatus == "Open") addView(text("Follow-up: " + java.text.SimpleDateFormat("EEE, dd MMM", java.util.Locale.ENGLISH).format(java.util.Date(visit.followUpAt)), 13f, Ui.BLUE, bold = true), lp(WRAP, WRAP).margins(context, t = 6))
             addView(text("Saved on this phone in All Visits and sent to the office.", 12f, Ui.MUTED) { gravity = Gravity.CENTER }, lp(WRAP, WRAP).margins(context, t = 8))
         })
         body.addView(pillButton("Send on WhatsApp", Ui.BRAND, heightDp = 54, iconRes = R.drawable.ic_chat) {
