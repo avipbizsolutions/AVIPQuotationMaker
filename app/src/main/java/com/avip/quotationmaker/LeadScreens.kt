@@ -346,6 +346,22 @@ class LeadActivity : AppCompatActivity() {
         if (CallLog.take(this) == l.id) body.post { callResult() }
     }
 
+    /** A manager or founder moves the lead to another person. Only a founder may give it to a franchisee (the office checks this too). */
+    private fun reassign() {
+        fun ten(m: String) = m.filter { it.isDigit() }.takeLast(10)
+        val fr = LeadStore.franchisees(this)
+        val founder = Officer.founder(this)
+        val team = LeadStore.team(this).filter { ten(it.second) != ten(l.execMobile) && (founder || ten(it.second) !in fr) }
+        if (team.isEmpty()) { Toast.makeText(this, tr("Team list नहीं मिली — Leads में refresh करें", "Team list not loaded: refresh the Leads screen first"), Toast.LENGTH_LONG).show(); return }
+        AlertDialog.Builder(this).setTitle(tr("${l.name} किसे दें?", "Give ${l.name} to…"))
+            .setItems(team.map { it.first + if (ten(it.second) in fr) "  ·  Franchisee" else "" }.toTypedArray()) { _, i ->
+                val from = l.exec
+                l.exec = team[i].first; l.execMobile = team[i].second
+                save(if (from.isBlank()) tr("Assign: ", "Assigned to ") + l.exec else tr("$from से ${l.exec} को दी गई", "Reassigned from $from to ${l.exec}"), "assign")
+                Toast.makeText(this, tr("${l.exec} को दी गई", "Given to ${l.exec}"), Toast.LENGTH_SHORT).show()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun save(event: String, kind: String) {
         l.add(kind, event, Officer.name(this))
         LeadStore.save(this, l)
@@ -405,6 +421,9 @@ class LeadActivity : AppCompatActivity() {
             if (l.bill.isNotBlank()) addView(kv(tr("बिजली बिल", "Electricity bill"), "₹" + l.bill + tr(" / माह", " / month")))
             if (l.type.isNotBlank() || l.finance.isNotBlank()) addView(kv(tr("किसके लिए", "For"), listOf(l.type, l.finance).filter { it.isNotBlank() }.joinToString(" · ")))
             addView(kv("Executive", l.exec.ifBlank { tr("बिना executive", "Unassigned") }))
+            // managers and founders: give the lead to someone else
+            if (Officer.teamView(this@LeadActivity) && l.isOpen) addView(pillButton(if (l.execMobile.isBlank()) tr("Assign करें", "Assign") else tr("किसी और को दें", "Reassign"),
+                Ui.BRAND_LIGHT, Ui.BRAND, heightDp = 40) { reassign() }, lp(WRAP, WRAP).margins(context, t = 6, b = 6))
             if (l.referredBy.isNotBlank()) addView(kv("Referral", l.referredBy))
             if (l.visitNumber.isNotBlank()) addView(kv("Site visit", l.visitNumber))
             if (l.notes.isNotBlank()) addView(text(l.notes, 13.5f, Ui.TEXT), lp().margins(context, t = 6))
