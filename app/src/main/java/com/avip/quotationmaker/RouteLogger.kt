@@ -42,8 +42,8 @@ object RouteLog {
 
     fun enabled(c: Context): Boolean {
         if (Catalog.settings["route_logging"].equals("off", true)) return false
-        // only the company's own field staff are recorded: not founders, the backend team or franchisees
-        if (Officer.founderOnly(c) || Officer.backend(c) || Officer.franchisee(c)) return false
+        // only the company's own staff are recorded (the backend team too: they go on visits): not founders or franchisees
+        if (Officer.founderOnly(c) || Officer.franchisee(c)) return false
         return Officer.isComplete(c)
     }
 

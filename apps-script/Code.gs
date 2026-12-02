@@ -594,7 +594,7 @@ function reply(obj) {
 
 // Sales App Role "Founder" sees the whole team like a Manager; in the app a Founder has no visits or leads of their own.
 function isManager(u) { const r = clean(u && u.role); return r === 'Manager' || r === 'Founder'; }
-// "Backend Team": enters leads for the managers and founders to assign, and reads every customer's quotation
+// "Backend Team": enters leads for the managers and founders to assign (and sees only the leads assigned to it), and reads every customer's quotation
 // details for the PM Surya Ghar application and the loan. "Franchisee": works like a Sales Executive but reports
 // to the founders only, so managers do not see a franchisee's leads or visits.
 function isBackend(u) { return clean(u && u.role) === 'Backend Team'; }
@@ -639,8 +639,10 @@ function canSee(u, l) {
   if (isFounder(u)) return true;
   if (isManager(u)) return !isFranchiseMobile(l.execMobile); // a franchisee's leads are for the founders
   if (sameMobile(l.execMobile, u.mobile)) return true;
-  // what the person entered: until it is assigned; the backend team keeps seeing its entries afterwards
-  return clean(l.createdBy) === clean(u.name) && (!l.execMobile || isBackend(u));
+  // the backend team enters leads for others: it sees a lead only when the lead is assigned to that person
+  if (isBackend(u)) return false;
+  // what an executive entered: until it is assigned
+  return clean(l.createdBy) === clean(u.name) && !l.execMobile;
 }
 
 /** The person's leads (managers: everyone's, and the team list for assigning). */
@@ -648,12 +650,12 @@ function leadsFor(book, u) {
   const list = leadRows(book).rows.map(function (x) { return leadOut(x.v); }).filter(function (l) { return canSee(u, l); });
   const out = { ok: true, leads: list.slice(-3000), manager: isManager(u) };
   if (isManager(u)) {
-    // who a lead can be given to: executives and managers; franchisees only by a founder
+    // who a lead can be given to: executives, managers and the backend team (they visit too); franchisees only by a founder
     const founder = isFounder(u);
     try {
       out.team = authUsers_('sales').filter(function (p) {
         const r = clean(p.role);
-        return clean(p.name) && r !== 'Backend Team' && r !== 'Founder' && (r !== 'Franchisee' || founder);
+        return clean(p.name) && r !== 'Founder' && (r !== 'Franchisee' || founder);
       }).map(function (p) { return { name: clean(p.name), mobile: clean(p.mobile), role: clean(p.role) }; });
     } catch (_) { out.team = []; }
   }
@@ -680,7 +682,9 @@ function saveLead(book, u, l) {
   const t = leadRows(book);
   const hit = t.rows.filter(function (x) { return clean(x.v[0]) === id; })[0];
   const old = hit ? leadOut(hit.v) : null;
-  if (old && !canSee(u, old)) throw new Error('This lead belongs to ' + (old.exec || 'another executive') + '.');
+  // (the backend team does not see what it entered, but the same entry sent again while it still waits unassigned is accepted)
+  const ownEntry = old && isBackend(u) && clean(old.createdBy) === clean(u.name) && !old.execMobile;
+  if (old && !canSee(u, old) && !ownEntry) throw new Error('This lead belongs to ' + (old.exec || 'another executive') + '.');
   let exec = clean(l.exec), execMobile = clean(l.execMobile);
   if (isBackend(u)) {
     // the backend team only enters leads: a new one waits for a manager or founder to assign it

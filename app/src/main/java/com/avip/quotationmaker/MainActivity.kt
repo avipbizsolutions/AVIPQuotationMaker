@@ -438,11 +438,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Backend Team: enter leads, make quotations and receipts, and reach every customer's quotation for PM Surya Ghar and loans. */
     private fun backendHome() {
-        val mine = LeadStore.all(this)
+        // the leads the office shows this person are the ones assigned to them (what they enter goes to a manager or founder)
+        val mine = LeadStore.all(this).filter { it.isOpen && it.execMobile.isNotBlank() }
         val quotes = VisitStore.mine(this).count { it.quick && it.quotedAt >= System.currentTimeMillis() - 7 * 86_400_000L }
         add(todayCard(tr("आज", "Today"), listOf(
-            Cell(mine.count { it.createdAt >= Lead.startOfToday() }, tr("Lead डालीं", "Leads added")) { Nav.open(this, "leads") },
-            Cell(mine.count { it.execMobile.isBlank() && it.isOpen }, tr("Assign बाकी", "Not assigned yet"), alert = true) { Nav.open(this, "leads") },
+            Cell(mine.count { it.callDue || it.stage == Lead.NEW }, tr("Call करने हैं", "Calls to make"), alert = true) { Nav.open(this, "leads") },
+            Cell(mine.size, tr("मेरी leads", "My leads")) { Nav.open(this, "leads") },
             Cell(quotes, tr("Quote, 7 दिन", "Quotes in 7 days")) { go(HistoryActivity::class.java) { it.putExtra(HistoryActivity.EXTRA_QUOTES, true) } },
         )))
         add(mainButton(tr("नई lead डालें", "Add new lead"), R.drawable.ic_plus) { go(LeadFormActivity::class.java) })
