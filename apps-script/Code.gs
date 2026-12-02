@@ -681,6 +681,8 @@ function saveLead(book, u, l) {
   if (!/^LD-[0-9A-Za-z-]+$/.test(id)) throw new Error('Lead id missing. Update the app.');
   const t = leadRows(book);
   const hit = t.rows.filter(function (x) { return clean(x.v[0]) === id; })[0];
+  // a lead a founder deleted stays deleted: a phone that still holds a change of it is answered "done" and nothing is saved
+  if (!hit && deletedLeadIds_(book).indexOf(id) >= 0) return { lead: Object.assign({}, l, { id: id }), deleted: true };
   const old = hit ? leadOut(hit.v) : null;
   // (the backend team does not see what it entered, but the same entry sent again while it still waits unassigned is accepted)
   const ownEntry = old && isBackend(u) && clean(old.createdBy) === clean(u.name) && !old.execMobile;
@@ -721,6 +723,44 @@ function saveLead(book, u, l) {
   if (hit) t.sh.getRange(hit.row, 1, 1, row.length).setValues([row]);
   else t.sh.appendRow(row);
   return { lead: leadOut(row) };
+}
+
+const DELETED_LEADS = 'Deleted Leads';
+/** Ids of the leads removed by a founder ("Deleted Leads" tab, column D). Newest 2000. */
+function deletedLeadIds_(book) {
+  try {
+    const sh = book.getSheetByName(DELETED_LEADS);
+    const n = sh ? sh.getLastRow() - 1 : 0;
+    if (n < 1) return [];
+    return sh.getRange(2, 4, n, 1).getValues().map(function (r) { return clean(r[0]); }).filter(String).slice(-2000);
+  } catch (err) { return []; }
+}
+
+/**
+ * A founder deletes leads that are not real prospects (wrong number, duplicate, not eligible).
+ * Each leaves the list and every phone; a line stays in "Deleted Leads" with who deleted it and why.
+ * A lead that has a site visit or quotation is not deleted: it is marked Lost instead, so the visit keeps its lead.
+ */
+function removeLeads(book, u, ids, reason) {
+  if (!isFounder(u)) throw new Error('Only a founder can delete a lead.');
+  const want = {};
+  (ids || []).slice(0, 500).forEach(function (x) { if (clean(x)) want[clean(x)] = true; });
+  const t = leadRows(book);
+  const hits = t.rows.filter(function (x) { return want[clean(x.v[0])]; });
+  const done = [], kept = [];
+  let log = null;
+  // from the bottom, so the rows above keep their numbers
+  hits.sort(function (a, b) { return b.row - a.row; }).forEach(function (x) {
+    const l = leadOut(x.v);
+    if (l.visitNumber) { kept.push(l.name + ': has site visit ' + l.visitNumber + ' (mark it Lost instead)'); return; }
+    if (!log) log = tab(book, DELETED_LEADS, ['Deleted On', 'Deleted By', 'Reason'].concat(LEAD_HEADERS));
+    const row = x.v.slice(0, LEAD_HEADERS.length);
+    ['Mobile', 'Exec Mobile'].forEach(function (h) { const i = LEAD_HEADERS.indexOf(h); if (clean(row[i])) row[i] = "'" + clean(row[i]); });
+    log.appendRow([new Date(), clean(u.name), clean(reason, 120) || 'Unqualified'].concat(row));
+    t.sh.deleteRow(x.row);
+    done.push({ id: l.id, name: l.name });
+  });
+  return { done: done, kept: kept };
 }
 
 /** A site visit started from a lead: Quoted when the quotation exists, Booked when Converted, Lost when Lost. */
