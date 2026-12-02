@@ -99,6 +99,9 @@ fun Activity.packageCard(p: SystemPackage, selected: Boolean, recommended: Boole
             addView(text("${Fmt.one(p.kwp)} kWp ${p.type.label}", 21f, Color.WHITE, bold = true))
             addView(text(p.name, 12f, 0xCCFFFFFF.toInt()))
         }, lp(0, WRAP, 1f))
+        gravity = Gravity.CENTER_VERTICAL
+        // Price List: a quotation for this system without a site visit (top right of the card)
+        if (onQuote != null) addView(pillButton("Quote", Ui.SUN, Ui.TEXT, heightDp = 44, iconRes = R.drawable.ic_plus) { onQuote() }, lp(WRAP, WRAP).margins(context, l = 8))
         if (recommended) addView(tag("BEST FIT", Ui.SUN, Ui.TEXT), lp(WRAP, WRAP).margins(context, r = 6))
         if (selected) addView(badge(R.drawable.ic_check, Ui.BRAND, 34))
     }, lp().margins(this, l = 2, t = 2, r = 2))
@@ -132,8 +135,6 @@ fun Activity.packageCard(p: SystemPackage, selected: Boolean, recommended: Boole
             addView(text(Fmt.inr(sub), 16f, 0xFF2E7D32.toInt(), bold = true) { setSingleLine() }, lp(WRAP, WRAP))
         }, lp(WRAP, WRAP))
     })
-    // Price List: a quotation for this system without a site visit
-    if (onQuote != null) body.addView(pillButton("Quote", Ui.SUN, Ui.TEXT, heightDp = 46, iconRes = R.drawable.ic_plus) { onQuote() }, lp().margins(this, t = 12))
     outer.addView(body)
     return outer
 }
