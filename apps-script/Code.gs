@@ -93,6 +93,7 @@ function doPost(e) {
     if (d.kind === 'routeReport') return reply(routeReport(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // founders only, read only
     if (d.kind === 'docs') return reply(listDocs()); // field documents from the shared Drive folder, read only
     if (d.kind === 'receipts') return reply(receiptsFor(SpreadsheetApp.getActiveSpreadsheet(), u)); // cash receipts, read only
+    if (d.kind === 'invoices') return reply(invoicesFor(SpreadsheetApp.getActiveSpreadsheet(), u)); // tax invoices, read only
     lock.waitLock(20000);
     const book = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -104,6 +105,11 @@ function doPost(e) {
     else if (d.kind === 'routePing') return reply(Object.assign({ ok: true }, routePing(book, u, d)));
     else if (d.kind === 'receipt') saveReceipt(book, u, d);
     else if (d.kind === 'cibil') saveCibil(book, u, d);
+    else if (d.kind === 'invoice') return reply({ ok: true, invoice: saveInvoice(book, u, d) });
+    else if (d.kind === 'invoiceCancel') {
+      if (!isFounder(u)) throw new Error('Only a founder can cancel a tax invoice.');
+      return reply({ ok: true, invoice: cancelInvoice(book, d.number, u.name) });
+    }
     else if (d.kind === 'receiptDelete') {
       if (!isFounder(u)) throw new Error('Only a founder can delete a receipt.');
       removeReceipt(book, d.number, u.name);
@@ -223,6 +229,112 @@ function saveOfficer(book, d) {
   const i = ids.indexOf(String(row[4]));
   if (i >= 0) sheet.getRange(i + 2, 1, 1, row.length).setValues([row]);
   else sheet.appendRow(row);
+}
+
+// ---------------------------------------------------------------- tax invoices (for the bank, after the project is complete)
+
+const INVOICE_HEADERS = ['Created', 'Invoice No', 'Invoice Date', 'Customer', 'Mobile', 'Address', 'Customer GSTIN', 'System', 'Capacity kW',
+  'Total', 'Goods Value', 'Goods GST', 'Service Value', 'Service GST', 'Round Off', 'Visit No', 'Remarks', 'Status', 'Cancelled By', 'Cancelled On',
+  'Made By', 'Maker Mobile', 'Maker Role', 'Ref', 'App Version'];
+const INVOICE_ROLES = ['Founder', 'Manager', 'Backend Team'];
+const INVOICE_PREFIX = 'AVS';
+// Supply of a solar power system with installation: 70% of the value is goods at 5%, 30% is service at 18% (8.9% on the whole).
+const INVOICE_TAX = { goodsShare: 0.7, goodsRate: 0.05, serviceRate: 0.18 };
+function invoiceSheet(book) { return tab(book, 'Tax Invoices', INVOICE_HEADERS); }
+function IC(h) { return INVOICE_HEADERS.indexOf(h) + 1; }
+function r2(x) { return Math.round(x * 100) / 100; }
+function ist(d, f) { return Utilities.formatDate(d, 'Asia/Kolkata', f); }
+
+/** The financial year of a date, as in the invoice number: April 2026 to March 2027 is "26-27". */
+function fyOf(d) {
+  const y = Number(ist(d, 'yyyy')), m = Number(ist(d, 'M'));
+  const a = m >= 4 ? y : y - 1;
+  return String(a).slice(2) + '-' + String(a + 1).slice(2);
+}
+
+/** The amount the customer pays (GST inside it) split into taxable values and tax. The parts always add up to the total. */
+function invoiceSplit(total) {
+  const t = INVOICE_TAX;
+  const taxable = total / (1 + t.goodsShare * t.goodsRate + (1 - t.goodsShare) * t.serviceRate);
+  const goods = r2(taxable * t.goodsShare), service = r2(taxable * (1 - t.goodsShare));
+  // each tax in two equal halves (CGST and SGST), so the halves printed on the invoice add up exactly
+  const goodsGst = r2(Math.round(goods * t.goodsRate * 50) / 50), serviceGst = r2(Math.round(service * t.serviceRate * 50) / 50);
+  return { goods: goods, goodsGst: goodsGst, service: service, serviceGst: serviceGst, roundOff: r2(total - goods - goodsGst - service - serviceGst) };
+}
+
+/**
+ * A tax invoice for a completed solar system, made by a founder, a manager or the backend team.
+ * The number is given here, one after the other within the financial year (AVS/26-27/001), so it is made only
+ * with the office reachable. The same request sent twice (ref) gives the same invoice, never a second one.
+ */
+function saveInvoice(book, u, d) {
+  if (INVOICE_ROLES.indexOf(clean(u.role)) < 0 && !isFounder(u)) throw new Error('Tax invoices are made by a founder, a manager or the backend team.');
+  const ref = clean(d.ref, 60);
+  if (!/^[0-9A-Za-z-]{8,60}$/.test(ref)) throw new Error('Update the app to make a tax invoice.');
+  const name = clean(d.name, 100), address = clean(d.address, 300), system = clean(d.system, 200);
+  const total = Math.round(Number(d.total) || 0);
+  if (name.length < 2) throw new Error('Customer name is missing.');
+  if (address.length < 5) throw new Error('Customer address is missing.');
+  if (system.length < 3) throw new Error('The solar system is missing.');
+  if (!(total >= 1000 && total <= 100000000)) throw new Error('The project cost is not valid.');
+  const gstin = clean(d.gstin, 15).toUpperCase();
+  if (gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) throw new Error('The customer GSTIN is not valid. Leave it blank if the customer has none.');
+  const sh = invoiceSheet(book);
+  const last = sh.getLastRow();
+  const rows = last > 1 ? sh.getRange(2, 1, last - 1, INVOICE_HEADERS.length).getValues() : [];
+  const same = rows.filter(function (r) { return clean(r[IC('Ref') - 1]) === ref; })[0];
+  if (same) return invoiceOut(same);
+  const today = new Date();
+  let date = Number(d.date) > 0 ? new Date(Number(d.date)) : today;
+  if (ist(date, 'yyyyMMdd') > ist(today, 'yyyyMMdd')) throw new Error('The invoice date cannot be in the future.');
+  if (fyOf(date) !== fyOf(today)) throw new Error('The invoice date must be in the current financial year.');
+  const head = INVOICE_PREFIX + '/' + fyOf(date) + '/';
+  let top = 0;
+  rows.forEach(function (r) { const no = clean(r[IC('Invoice No') - 1]); if (no.indexOf(head) === 0) top = Math.max(top, Number(no.slice(head.length)) || 0); });
+  const no = head + ('00' + (top + 1)).slice(-Math.max(3, String(top + 1).length));
+  const x = invoiceSplit(total);
+  const row = [today, no, date, name, "'" + last10(d.mobile), address, gstin, system, Number(d.kw) > 0 ? r2(Number(d.kw)) : '', total,
+    x.goods, x.goodsGst, x.service, x.serviceGst, x.roundOff, clean(d.visitNo, 40), clean(d.remarks, 300), 'Issued', '', '',
+    u.name, "'" + last10(u.mobile), clean(u.role), ref, clean(d.appVersion, 20)];
+  sh.appendRow(row);
+  return invoiceOut(row);
+}
+
+function invoiceOut(r) {
+  const c = function (h) { return r[IC(h) - 1]; };
+  return { number: clean(c('Invoice No')), date: ms(c('Invoice Date')) || ms(c('Created')), name: clean(c('Customer')), mobile: last10(c('Mobile')), address: clean(c('Address')),
+    gstin: clean(c('Customer GSTIN')), system: clean(c('System')), kw: Number(c('Capacity kW')) || 0, total: Number(c('Total')) || 0,
+    goods: Number(c('Goods Value')) || 0, goodsGst: Number(c('Goods GST')) || 0, service: Number(c('Service Value')) || 0, serviceGst: Number(c('Service GST')) || 0,
+    roundOff: Number(c('Round Off')) || 0, visitNo: clean(c('Visit No')), remarks: clean(c('Remarks')), cancelled: clean(c('Status')) === 'Cancelled',
+    cancelledBy: clean(c('Cancelled By')), by: clean(c('Made By')), byMobile: last10(c('Maker Mobile')), byRole: clean(c('Maker Role')), ref: clean(c('Ref')),
+    goodsRate: INVOICE_TAX.goodsRate * 100, serviceRate: INVOICE_TAX.serviceRate * 100 };
+}
+
+/** A founder gets every tax invoice (cancelled ones too); a manager or the backend team the ones they made. Newest first. */
+function invoicesFor(book, u) {
+  const sh = invoiceSheet(book);
+  const last = sh.getLastRow();
+  const rows = last > 1 ? sh.getRange(2, 1, last - 1, INVOICE_HEADERS.length).getValues() : [];
+  const all = isFounder(u);
+  const list = rows.filter(function (r) { return clean(r[IC('Invoice No') - 1]); }).map(invoiceOut)
+    .filter(function (x) { return all || sameMobile(x.byMobile, u.mobile); });
+  return { ok: true, invoices: list.slice(-1000).reverse(), all: all };
+}
+
+/** Founders only (checked by the caller). The invoice stays in the list marked Cancelled, and its number is never used again. */
+function cancelInvoice(book, number, by) {
+  const sh = invoiceSheet(book);
+  const last = sh.getLastRow();
+  const no = clean(number);
+  const ids = last > 1 ? sh.getRange(2, IC('Invoice No'), last - 1, 1).getValues().map(function (r) { return clean(r[0]); }) : [];
+  const i = ids.indexOf(no);
+  if (!no || i < 0) throw new Error('This invoice is not in the list.');
+  if (clean(sh.getRange(i + 2, IC('Status')).getValue()) !== 'Cancelled') {
+    sh.getRange(i + 2, IC('Status')).setValue('Cancelled');
+    sh.getRange(i + 2, IC('Cancelled By')).setValue(clean(by));
+    sh.getRange(i + 2, IC('Cancelled On')).setValue(new Date());
+  }
+  return invoiceOut(sh.getRange(i + 2, 1, 1, INVOICE_HEADERS.length).getValues()[0]);
 }
 
 // ---------------------------------------------------------------- CIBIL check (before a loan application)

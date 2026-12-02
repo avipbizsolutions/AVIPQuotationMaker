@@ -494,6 +494,88 @@ class Pdfs(private val context: Context) {
     // Site visit report
     // =====================================================================
 
+    /** Tax invoice for a completed solar system: 70% of the value as goods, 30% as installation service, CGST and SGST on each. */
+    fun invoice(r: Invoice, out: File) {
+        start("${s["brand_name"]}  ·  ${s["phone"]}  ·  ${s["email"]}  ·  ${s["website"]}")
+        letterhead("TAX INVOICE", listOf("No: ${r.number}", "Date: ${dateFmt.format(Date(r.date))}"), "Original for recipient")
+        val m = { v: Double -> Invoice.money(v) }
+        // billed to
+        val top = y
+        var ly = top + 16f
+        canvas.drawText("BILLED TO", margin + 12f, ly, paint(7.5f, muted, true)); ly += 16f
+        ly = wrapText(r.name, margin + 12f, ly, width - 24f, paint(13f, ink, true), 15f)
+        listOf(r.address, if (r.mobile.isNotBlank()) "Mobile: ${r.mobile}" else "", "GSTIN: " + r.gstin.ifBlank { "Unregistered" },
+            "Place of supply: " + s["invoice_state"].ifBlank { "Bihar (10)" }, if (r.visitNo.isNotBlank()) "Reference: ${r.visitNo}" else "")
+            .filter { it.isNotBlank() }.forEach { ly = wrapText(it, margin + 12f, ly, width - 24f, paint(9f), 12f) }
+        ly += 4f
+        canvas.drawRoundRect(RectF(margin, top, right, ly), 6f, 6f, stroke(rule))
+        y = ly + 14f
+
+        // the two lines
+        val half = { v: Double -> v / 2 }
+        val rate = { v: Double -> (if (v / 2 == Math.floor(v / 2)) "%.0f".format(v / 2) else "%.1f".format(v / 2)) + "%" }
+        val cols = floatArrayOf(0f, 0.36f, 0.47f, 0.63f, 0.755f, 0.88f, 1f) // description | HSN | taxable | CGST | SGST | amount
+        fun x(i: Int) = margin + width * cols[i]
+        fun cell(i: Int, t: String, yy: Float, p: Paint) { if (i == 0) canvas.drawText(t, x(0) + 6f, yy, p) else canvas.drawText(t, x(i + 1) - 6f, yy, p.apply { textAlign = Paint.Align.RIGHT }) }
+        canvas.drawRect(RectF(margin, y, right, y + 26f), fill(brandLight))
+        listOf("Description", "HSN / SAC", "Taxable value (₹)", "CGST (₹)", "SGST (₹)", "Amount (₹)").forEachIndexed { i, t -> cell(i, t, y + 16f, paint(7.5f, brandDark, true)) }
+        y += 26f
+        fun line(desc: String, code: String, value: Double, gst: Double, pct: Double) {
+            val p9 = paint(9f, ink, true)
+            val lines = wrap(desc, width * cols[1] - 12f, p9)
+            val h = maxOf(34f, lines.size * 12f + 14f)
+            var ty = y + 15f
+            lines.forEach { canvas.drawText(it, x(0) + 6f, ty, p9); ty += 12f }
+            cell(1, code, y + 15f, paint(9f)); cell(2, m(value), y + 15f, paint(9f))
+            cell(3, m(half(gst)), y + 15f, paint(9f)); cell(3, "@ " + rate(pct), y + 27f, paint(7.5f, muted))
+            cell(4, m(half(gst)), y + 15f, paint(9f)); cell(4, "@ " + rate(pct), y + 27f, paint(7.5f, muted))
+            cell(5, m(value + gst), y + 15f, paint(9f, ink, true))
+            y += h
+            canvas.drawLine(margin, y, right, y, stroke(rule))
+        }
+        line("Supply of solar power generating system: ${r.system}", s["invoice_hsn"].ifBlank { "8541" }, r.goods, r.goodsGst, r.goodsRate)
+        line("Installation and commissioning of the solar power generating system", s["invoice_sac"].ifBlank { "9954" }, r.service, r.serviceGst, r.serviceRate)
+        cell(0, "Total", y + 15f, paint(9f, ink, true)); cell(2, m(r.goods + r.service), y + 15f, paint(9f, ink, true))
+        cell(3, m(half(r.goodsGst + r.serviceGst)), y + 15f, paint(9f, ink, true)); cell(4, m(half(r.goodsGst + r.serviceGst)), y + 15f, paint(9f, ink, true))
+        cell(5, m(r.goods + r.service + r.goodsGst + r.serviceGst), y + 15f, paint(9f, ink, true))
+        y += 24f
+        if (Math.abs(r.roundOff) >= 0.005) { cell(0, "Round off", y + 11f, paint(9f)); cell(5, m(r.roundOff), y + 11f, paint(9f)); y += 18f }
+        canvas.drawLine(margin, y, right, y, stroke(ink, 0.6f))
+        y += 10f
+
+        // total box
+        val boxTop = y
+        canvas.drawRoundRect(RectF(margin, boxTop, right, boxTop + 62f), 8f, 8f, fill(brandLight))
+        canvas.drawText("INVOICE TOTAL (INCLUDING GST)", margin + 12f, boxTop + 17f, paint(7.5f, muted, true))
+        canvas.drawText("₹" + m(r.total), margin + 12f, boxTop + 42f, paint(20f, brandDark, true))
+        var wy = boxTop + 22f
+        wrap(Fmt.words(r.total), width / 2f - 20f, paint(9.5f, ink, true)).forEach { canvas.drawText(it, margin + width / 2f, wy + 8f, paint(9.5f, ink, true)); wy += 12.5f }
+        y = boxTop + 62f + 14f
+
+        if (s["invoice_bank"].isNotBlank()) textSection("Our bank details", s["invoice_bank"].split('|', '\n').map { it.trim() }.filter { it.isNotBlank() })
+        textSection("Note", listOf(
+            "Value of supply is taken as 70% goods and 30% service, as provided under GST for a solar power generating system supplied with installation.",
+            "The solar system named above has been supplied, installed and commissioned at the customer's address.",
+        ))
+        textSection("Declaration", listOf("We declare that this invoice shows the actual price of the goods and services described and that all particulars are true and correct."))
+
+        need(90f)
+        y += 14f
+        val w = (width - 40f) / 2
+        val ox = right - w
+        canvas.drawText("For ${s["company_name"]}", ox, y + 14f, paint(8.5f, ink, true))
+        canvas.drawLine(ox, y + 54f, right, y + 54f, stroke(ink, 0.6f))
+        canvas.drawText("Authorised signatory", ox, y + 66f, paint(8.5f, ink, true))
+        canvas.drawText("Made by " + listOf(r.by, r.byRole.takeIf { it.isNotBlank() }?.let { "($it)" } ?: "").filter { it.isNotBlank() }.joinToString(" "), margin, y + 66f, paint(8f, muted))
+        y += 90f
+        if (r.cancelled) { // across the page, so a cancelled invoice can never pass as a valid one
+            canvas.save(); canvas.rotate(-32f, pageW / 2f, pageH / 2f)
+            canvas.drawText("CANCELLED", pageW / 2f, pageH / 2f, paint(84f, 0x55D64545, true, Paint.Align.CENTER))
+            canvas.restore()
+        }
+        finish(out)
+    }
+
     /** One-page receipt for cash received from a customer. */
     fun receipt(r: Receipt, out: File) {
         start("${s["brand_name"]}  ·  ${s["phone"]}  ·  ${s["email"]}  ·  ${s["website"]}")
