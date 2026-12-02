@@ -106,6 +106,7 @@ class InvoiceFormActivity : AppCompatActivity() {
     private val ref = UUID.randomUUID().toString() // one per opened form: sending it again cannot make a second invoice
     private var type = Invoice.SYSTEMS[0]
     private var busy = false
+    private var date = System.currentTimeMillis()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,6 +119,30 @@ class InvoiceFormActivity : AppCompatActivity() {
         setContentView(root)
 
         var name = ""; var mobile = ""; var address = ""; var gstin = ""; var kw = ""; var details = ""; var cost = ""; var visitNo = ""
+        // invoice date: today, or an earlier day of this financial year (1 April onwards)
+        val dayFmt = SimpleDateFormat("EEE, dd MMM yyyy", Locale.ENGLISH)
+        val fyStart = java.util.Calendar.getInstance().apply {
+            if (get(java.util.Calendar.MONTH) < java.util.Calendar.APRIL) add(java.util.Calendar.YEAR, -1)
+            set(java.util.Calendar.MONTH, java.util.Calendar.APRIL); set(java.util.Calendar.DAY_OF_MONTH, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        body.addView(card(14) {
+            addView(text("Invoice date *", 15f, Ui.TEXT, bold = true))
+            val shown = text(dayFmt.format(Date(date)), 16f, Ui.BRAND_DARK, bold = true)
+            addView(horizontal {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(shown, lp(0, WRAP, 1f))
+                addView(pillButton("Change", Ui.BRAND_LIGHT, Ui.BRAND, heightDp = 40, iconRes = R.drawable.ic_calendar) {
+                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = date }
+                    android.app.DatePickerDialog(this@InvoiceFormActivity, { _, y, m, d ->
+                        cal.set(y, m, d, 12, 0, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+                        date = cal.timeInMillis; shown.text = dayFmt.format(Date(date))
+                    }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH))
+                        .apply { datePicker.minDate = fyStart; datePicker.maxDate = System.currentTimeMillis() }.show()
+                }, lp(WRAP, WRAP))
+            }, lp().margins(context, t = 8))
+            addView(text("Today, or an earlier day of this financial year.", 12f, Ui.MUTED), lp().margins(context, t = 4))
+        }, lp().margins(this, b = 12))
         body.addView(card(14) {
             addView(text("Customer", 15f, Ui.TEXT, bold = true))
             field(this, "Customer name *", "", "As in the bank's loan papers", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, maxLen = 80) { name = it }
@@ -157,11 +182,11 @@ class InvoiceFormActivity : AppCompatActivity() {
             val system = "${Fmt.one(k)} kW $type solar power system" + if (details.isNotBlank()) " (${details.trim()})" else ""
             AlertDialog.Builder(this)
                 .setTitle(L("Make this tax invoice?"))
-                .setMessage(L("${name.trim()}\n$system\n${Fmt.inr(amt)} including GST\n\nIt gets the next invoice number and cannot be changed afterwards."))
+                .setMessage(L("Dated ${dayFmt.format(Date(date))}\n${name.trim()}\n$system\n${Fmt.inr(amt)} including GST\n\nIt gets the next invoice number and cannot be changed afterwards."))
                 .setPositiveButton(L("Make tax invoice")) { _, _ ->
                     busy = true
                     val body2 = JSONObject().put("name", name.trim()).put("mobile", mobile.filter { it.isDigit() }.takeLast(10)).put("address", address.trim()).put("gstin", g)
-                        .put("system", system).put("kw", k).put("total", amt).put("visitNo", visitNo.trim())
+                        .put("system", system).put("kw", k).put("total", amt).put("visitNo", visitNo.trim()).put("date", date)
                     Toast.makeText(this, L("Making the invoice…"), Toast.LENGTH_SHORT).show()
                     lifecycleScope.launch {
                         var made: Invoice? = null
