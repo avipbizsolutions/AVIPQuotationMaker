@@ -26,10 +26,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bar: LinearLayout
     private var founderMonth = true // founder home: this month (or today)
 
+    // (after either answer the screen comes to the front again, and setupRouteLogging decides what is still missing)
     private val locPerms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (RouteLog.locationGranted(this)) { askBackgroundLocation(); RouteLog.ensure(this) }
+        if (RouteLog.locationGranted(this)) RouteLog.ensure(this)
     }
-    private val bgPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { RouteLog.ensure(this) }
+    private val bgPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        RouteLog.ensure(this)
+        // the phone did not even ask (refused before): the app's settings page is the only way left
+        if (!ok && bgAsked > 0 && System.currentTimeMillis() - bgAsked < 800) openAppSettings()
+    }
+    private var bgAsked = 0L
+    private var gate: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,28 +131,43 @@ class MainActivity : AppCompatActivity() {
                 .setCancelable(false)
                 .setPositiveButton(L("I understand")) { _, _ ->
                     RouteLog.setConsented(this)
-                    if (!RouteLog.locationGranted(this)) locPerms.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
-                    else { askBackgroundLocation(); RouteLog.ensure(this) }
+                    setupRouteLogging()
                 }
                 .show()
             return
         }
-        if (!RouteLog.locationGranted(this)) locPerms.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
-        else RouteLog.ensure(this)
+        if (RouteLog.locationGranted(this)) RouteLog.ensure(this)
+        if (LocationGate.blocked(this)) showLocationGate() else { runCatching { gate?.dismiss() }; gate = null }
     }
 
-    /** All-day recording is reliable only with "Allow all the time"; ask once on Android 10+. */
-    private fun askBackgroundLocation() {
-        if (Build.VERSION.SDK_INT < 29) return
-        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        AlertDialog.Builder(this)
-            .setTitle(L("Allow location all the time"))
-            .setMessage(L("For the full-day route, set location to Allow all the time on the next screen. Without that, the route records only while the app is open."))
-            .setPositiveButton(L("Continue")) { _, _ -> bgPerm.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
-            .setNegativeButton(L("Later")) { _, _ -> }
-            .show()
+    /**
+     * The app does not run for recorded staff without location "Allow all the time": a box that cannot be closed,
+     * with the two ways to give the permission. It goes away by itself once the permission is there.
+     */
+    private fun showLocationGate() {
+        if (gate?.isShowing == true || isFinishing) return
+        val precise = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        gate = AlertDialog.Builder(this)
+            .setTitle(L("Location: Allow all the time"))
+            .setMessage(L("This app works only when location is set to Allow all the time, with precise location on. The office records your route on working days (9 AM to 8 PM), as informed in writing.\n\nPress Allow now. If the phone opens its settings, choose Permissions, then Location, then Allow all the time."))
+            .setCancelable(false)
+            .setPositiveButton(L("Allow now")) { _, _ ->
+                gate = null
+                if (!precise) locPerms.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                else if (Build.VERSION.SDK_INT >= 29) { bgAsked = System.currentTimeMillis(); bgPerm.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+            }
+            .setNeutralButton(L("Open settings")) { _, _ -> gate = null; openAppSettings() }
+            .create().also { it.show() }
     }
 
+    private fun openAppSettings() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        runCatching { gate?.dismiss() }; gate = null
+    }
 
     private fun build() {
         top.removeAllViews(); top.addView(hero())
