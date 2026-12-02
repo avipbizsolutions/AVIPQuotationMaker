@@ -447,10 +447,24 @@ class MainActivity : AppCompatActivity() {
         )))
         add(mainButton(tr("नई lead डालें", "Add new lead"), R.drawable.ic_plus) { go(LeadFormActivity::class.java) })
         add(shortcuts(listOfNotNull(
+            // the backend team also goes on sales visits at times
+            Triple(R.drawable.ic_location, tr("Site visit", "Site visit")) { go(VisitActivity::class.java) },
             Triple(R.drawable.ic_pdf, "Quote") { Nav.open(this, "prices") },
             receiptShortcut(),
             Triple(R.drawable.ic_folder, "Documents") { go(DocumentsActivity::class.java) },
         )))
+        // follow-up calls on the visits this person made
+        val start = Lead.startOfToday()
+        val due = VisitStore.mine(this).filter { it.followUpDue }.sortedBy { it.followUpAt }
+        if (due.isNotEmpty()) {
+            add(heading(tr("मेरे follow-up", "My follow-ups due"), if (due.size > 3) tr("सब देखें (${due.size})", "See all (${due.size})") else "") { go(HistoryActivity::class.java) }, 8)
+            add(lines(due.take(3).map { v ->
+                val over = v.followUpAt < start
+                Line(if (over) "FOLLOW-UP · " + lateWord(daysLate(v.followUpAt)) else tr("FOLLOW-UP · आज", "FOLLOW-UP · TODAY"), if (over) lateRed else Ui.BLUE,
+                    v.name.ifBlank { v.number }, listOf(v.pkg?.name ?: "", v.district).filter { it.isNotBlank() }.joinToString(" · "), R.drawable.ic_call, "Call ${v.name}",
+                    { VisitStore.call(this, v.mobile) }, { go(VisitActivity::class.java) { it.putExtra(VisitActivity.EXTRA_NUMBER, v.number) } })
+            }))
+        }
         val latest = TeamCache.rows(this).sortedByDescending { TeamCache.date(it, "Visit Date") }.take(3)
         add(heading(tr("नई quotations", "Latest quotations"), tr("सब देखें", "See all")) { Nav.open(this, "customers") }, 8)
         if (latest.isEmpty()) add(quiet(tr("Customer की quotations यहाँ दिखेंगी।", "Customers' quotations will show here.")))

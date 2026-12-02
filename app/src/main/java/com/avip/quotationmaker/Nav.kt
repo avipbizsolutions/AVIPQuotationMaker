@@ -179,6 +179,7 @@ class MoreActivity : AppCompatActivity() {
             add(row("Cash Receipts", if (ReceiptStore.seesAll(this)) "Every receipt made by the team" else "Receipts you made · make a new one", R.drawable.ic_rupee) { go(ReceiptsActivity::class.java) })
         if (InvoiceStore.canMake(this)) add(row("Tax Invoices", if (InvoiceStore.seesAll(this)) "Every tax invoice · make a new one" else "For the bank after project completion", R.drawable.ic_pdf) { go(InvoicesActivity::class.java) })
         val quotes = VisitStore.mine(this).count { it.quick }
+        if (backend) add(row(tr("मेरी site visits", "My site visits"), tr("नई visit शुरू करें, पुरानी खोलें", "Start a new visit or open one you made"), R.drawable.ic_location) { go(HistoryActivity::class.java) })
         add(row("My quotations", if (quotes > 0) "$quotes made from the Price List" else "Quotations you make from the Price List come here", R.drawable.ic_pdf) {
             go(HistoryActivity::class.java) { it.putExtra(HistoryActivity.EXTRA_QUOTES, true) }
         })
