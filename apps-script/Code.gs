@@ -88,7 +88,11 @@ function doPost(e) {
     d.user = u;
     if (d.kind === 'team') return reply(teamVisits(SpreadsheetApp.getActiveSpreadsheet(), d)); // read only: no lock
     if (d.kind === 'visitFile') return reply(visitFile(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // a quotation or report PDF, read only
-    if (d.kind === 'leads') return reply(leadsFor(SpreadsheetApp.getActiveSpreadsheet(), u));
+    if (d.kind === 'leads') {
+      // the settings the founders changed on the web dashboard travel with the leads (the app asks for these often)
+      const lb = SpreadsheetApp.getActiveSpreadsheet();
+      return reply(Object.assign(leadsFor(lb, u), { settings: appSettings_(lb) }));
+    }
     if (d.kind === 'leadCheck') return reply(leadCheck(SpreadsheetApp.getActiveSpreadsheet(), u, d));
     if (d.kind === 'routeReport') return reply(routeReport(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // founders only, read only
     if (d.kind === 'docs') return reply(listDocs()); // field documents from the shared Drive folder, read only
@@ -723,6 +727,46 @@ function saveLead(book, u, l) {
   if (hit) t.sh.getRange(hit.row, 1, 1, row.length).setValues([row]);
   else t.sh.appendRow(row);
   return { lead: leadOut(row) };
+}
+
+const APP_SETTINGS = 'App Settings';
+/**
+ * The app settings the founders changed on the web dashboard (erp.avipsolar.in, Settings): key → value.
+ * A key that is here wins over the price sheet's "App Settings" tab and over the app's own standard value;
+ * a key that is not here is left to those.
+ */
+function appSettings_(book) {
+  const out = {};
+  try {
+    const sh = book.getSheetByName(APP_SETTINGS);
+    const n = sh ? sh.getLastRow() - 1 : 0;
+    if (n < 1) return out;
+    sh.getRange(2, 1, n, 2).getValues().forEach(function (r) {
+      const k = String(r[0] == null ? '' : r[0]).trim();
+      if (/^[a-z][a-z0-9_]{1,39}$/.test(k)) out[k] = String(r[1] == null ? '' : r[1]).trim().replace(/^'(?=[=+\-@])/, '');
+    });
+  } catch (err) {}
+  return out;
+}
+
+/** A founder saves settings on the dashboard: values is key → text ('' is a real value: "nothing"). Returns the keys changed. */
+function saveAppSettings_(book, u, values) {
+  if (!isFounder(u)) throw new Error('Only a founder can change the settings.');
+  const sh = tab(book, APP_SETTINGS, ['Key', 'Value', 'Changed By', 'Changed On']);
+  const n = sh.getLastRow() - 1;
+  const at = {};
+  if (n > 0) sh.getRange(2, 1, n, 2).getValues().forEach(function (r, i) { at[String(r[0]).trim()] = { row: i + 2, v: String(r[1] == null ? '' : r[1]).trim().replace(/^'(?=[=+\-@])/, '') }; });
+  const changed = [];
+  Object.keys(values || {}).slice(0, 120).forEach(function (k) {
+    if (!/^[a-z][a-z0-9_]{1,39}$/.test(k)) return;
+    const v = String(values[k] == null ? '' : values[k]).replace(/\s+/g, ' ').trim().slice(0, 600);
+    const hit = at[k];
+    if (hit && hit.v === v) return;
+    const cells = [k, /^[=+\-@]/.test(v) ? "'" + v : v, clean(u.name), new Date()];
+    if (hit) sh.getRange(hit.row, 1, 1, 4).setValues([cells]); else sh.appendRow(cells);
+    changed.push(k);
+  });
+  return { changed: changed };
 }
 
 const DELETED_LEADS = 'Deleted Leads';

@@ -143,6 +143,7 @@ object LeadStore {
     /** New list from the office; local changes not yet sent win. Blocking: off the main thread. */
     fun refresh(c: Context): JSONObject {
         val r = Remote.call(c, "leads")
+        r.optJSONObject("settings")?.let { Catalog.applyWeb(c, it) }
         val arr = r.optJSONArray("leads") ?: JSONArray()
         val server = (0 until arr.length()).map { Lead.from(arr.getJSONObject(it)) }
         val local = waiting(c)

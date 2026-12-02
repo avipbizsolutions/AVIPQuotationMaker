@@ -38,6 +38,20 @@ object Catalog {
         private set
     @Volatile var settings: AppSettings = AppSettings(emptyMap())
         private set
+    // the price sheet's "App Settings" tab, and on top of it what the founders changed on the web dashboard
+    @Volatile private var sheetSettings: Map<String, String> = emptyMap()
+    @Volatile private var webSettings: Map<String, String> = emptyMap()
+    private fun combine() { settings = AppSettings(sheetSettings + webSettings, webSettings.keys) }
+
+    /** Settings from the dashboard (they come with the leads). Kept on the phone for the next start without signal. */
+    fun applyWeb(c: Context, o: org.json.JSONObject) {
+        val m = mutableMapOf<String, String>()
+        o.keys().forEach { k -> m[k] = o.optString(k) }
+        if (m == webSettings) return
+        webSettings = m
+        combine()
+        runCatching { file(c, "settings_web").writeText(o.toString()) }
+    }
     @Volatile var documents: List<SalesDoc> = emptyList()
         private set
     @Volatile var updatedAt: Long = 0L
@@ -66,7 +80,9 @@ object Catalog {
         }
         if (list.isEmpty()) false else {
             packages = list
-            file(c, "settings").takeIf { it.exists() }?.let { settings = parseSettings(it.readText()) }
+            file(c, "settings").takeIf { it.exists() }?.let { sheetSettings = parseSettings(it.readText()) }
+            runCatching { file(c, "settings_web").takeIf { it.exists() }?.let { f -> val o = org.json.JSONObject(f.readText()); val m = mutableMapOf<String, String>(); o.keys().forEach { k -> m[k] = o.optString(k) }; webSettings = m } }
+            combine()
             file(c, "documents").takeIf { it.exists() }?.let { documents = parseDocuments(it.readText()) }
             updatedAt = file(c, SystemType.ONGRID.name).lastModified()
             isLive = false
@@ -94,7 +110,8 @@ object Catalog {
             val sets = try { download(byName(sheet, SETTINGS_TAB)) } catch (_: Exception) { "" }
             val docs = try { download(byName(sheet, DOCS_TAB)) } catch (_: Exception) { "" }
             packages = list
-            settings = parseSettings(sets)
+            sheetSettings = parseSettings(sets)
+            combine()
             documents = parseDocuments(docs)
             texts.forEach { (t, csv) -> file(c, t.name).writeText(csv) }
             if (sets.isNotBlank()) file(c, "settings").writeText(sets)
@@ -187,13 +204,13 @@ object Catalog {
         }
     }
 
-    private fun parseSettings(csv: String): AppSettings {
+    private fun parseSettings(csv: String): Map<String, String> {
         val rows = Csv.parse(csv)
         // A missing tab can come back as some other tab: only trust a Key/Value table.
-        if (rows.isEmpty() || rows[0].firstOrNull()?.trim()?.lowercase() != "key") return AppSettings(emptyMap())
+        if (rows.isEmpty() || rows[0].firstOrNull()?.trim()?.lowercase() != "key") return emptyMap()
         val map = mutableMapOf<String, String>()
         rows.drop(1).forEach { r -> if (r.size >= 2 && r[0].isNotBlank()) map[r[0].trim()] = r[1].trim() }
-        return AppSettings(map)
+        return map
     }
 
     /** The "Documents" tab: Title, Category, Link, Note, Active. Columns are matched by the header. */

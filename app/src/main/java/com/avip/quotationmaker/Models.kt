@@ -135,8 +135,13 @@ data class SystemPackage(
 }
 
 /** Key/value pairs from the optional "App Settings" tab, with built-in defaults. */
-class AppSettings(private val map: Map<String, String>) {
-    operator fun get(key: String): String = map[key]?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULTS[key] ?: ""
+/**
+ * [exact] are the keys the founders set on the web dashboard: there a blank value is a real answer
+ * ("no announcement", "no fifth term") and does not fall back to the standard value.
+ */
+class AppSettings(private val map: Map<String, String>, private val exact: Set<String> = emptySet()) {
+    operator fun get(key: String): String =
+        if (key in exact) map[key]?.trim() ?: "" else map[key]?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULTS[key] ?: ""
     fun num(key: String, default: Double): Double = Fmt.parse(get(key)) ?: default
     fun list(prefix: String): List<String> = (1..12).map { get("${prefix}_$it") }.filter { it.isNotBlank() }
 
