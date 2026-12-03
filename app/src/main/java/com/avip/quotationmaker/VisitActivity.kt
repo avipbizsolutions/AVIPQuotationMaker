@@ -1141,11 +1141,11 @@ class VisitActivity : AppCompatActivity() {
                     setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                         override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
                             if (fromUser) {
-                                val oldFinal = v.finalPrice
+                                val oldMaxLoan = Money.maxLoan(v)
                                 v.discount = (value * stepAmt).coerceAtMost(max)
-                                // a loan still at the full cost follows the new cost
-                                if (v.isLoan && (Fmt.parse(v.loanAmount) ?: -1.0).roundToLong() == oldFinal.roundToLong()) {
-                                    v.loanAmount = v.finalPrice.roundToLong().toString()
+                                // a loan still at the most the bank lends follows the new cost
+                                if (v.isLoan && (Fmt.parse(v.loanAmount) ?: -1.0).roundToLong() >= oldMaxLoan.roundToLong()) {
+                                    v.loanAmount = Money.maxLoan(v).roundToLong().toString()
                                     loanField?.setText(v.loanAmount)
                                 }
                                 refresh()
@@ -1205,8 +1205,8 @@ class VisitActivity : AppCompatActivity() {
         body.addView(sectionTitle("Project funding", "How will the customer pay for ${Fmt.inr(v.finalPrice)}?"), lp().margins(this, t = 20, b = 10))
         body.addView(tiles(listOf("Own fund" to R.drawable.ic_rupee, "Loan" to R.drawable.ic_bolt), v.funding, columns = 2) {
             v.funding = it
-            // start the loan at the full project cost; the executive can lower it
-            if (v.isLoan && (Fmt.parse(v.loanAmount) ?: 0.0) <= 0) v.loanAmount = v.finalPrice.roundToLong().toString()
+            // start the loan at the most the bank lends (the cost less the customer's margin); the executive can lower it
+            if (v.isLoan && (Fmt.parse(v.loanAmount) ?: 0.0) <= 0) v.loanAmount = Money.maxLoan(v).roundToLong().toString()
             save(); render()
         })
         if (v.isLoan) {
@@ -1217,7 +1217,7 @@ class VisitActivity : AppCompatActivity() {
             val error = text("", 12.5f, Ui.DANGER, bold = true)
             loanRefresh = {
                 val tooHigh = Money.loanTooHigh(v)
-                error.text = L(if (tooHigh) "Loan can't be more than the project cost of ${Fmt.inr(v.finalPrice)}" else "")
+                error.text = L(if (tooHigh) "Loan can't be more than ${Fmt.inr(Money.maxLoan(v))} (project cost less the customer's ${Fmt.num(Money.marginPct(v))}% margin)" else "")
                 error.visibility = if (tooHigh) View.VISIBLE else View.GONE
                 val amt = Money.loanAmount(v)
                 val emi = Money.emi(v)
@@ -1235,8 +1235,10 @@ class VisitActivity : AppCompatActivity() {
                     addView(text("Solar loan", 15f, Ui.TEXT, bold = true), lp(0, WRAP, 1f).margins(context, l = 6))
                 })
                 addView(text("Rates: ${Money.rateSlabs()} · up to ${Money.maxYears()} years", 12f, Ui.MUTED), lp().margins(context, t = 2))
-                if (v.isLoan && (Fmt.parse(v.loanAmount) ?: 0.0) <= 0) v.loanAmount = v.finalPrice.roundToLong().toString()
-                loanField = field(this, "Loan amount (₹) *  — max ${Fmt.inr(v.finalPrice)}", v.loanAmount, "Amount the customer will borrow", InputType.TYPE_CLASS_NUMBER, R.drawable.ic_rupee) {
+                // an older visit with a loan above what the bank lends comes down to it
+                if (v.isLoan && ((Fmt.parse(v.loanAmount) ?: 0.0) <= 0 || Money.loanTooHigh(v))) v.loanAmount = Money.maxLoan(v).roundToLong().toString()
+                addView(text("Bank lends up to ${Fmt.inr(Money.maxLoan(v))}: the customer's margin is ${Fmt.num(Money.marginPct(v))}% for ${if ((v.pkg?.kwp ?: 0.0) <= 3.0005) "systems up to 3 kW" else "systems above 3 kW"}", 12f, Ui.MUTED), lp().margins(context, t = 2))
+                loanField = field(this, "Loan amount (₹) *  — max ${Fmt.inr(Money.maxLoan(v))}", v.loanAmount, "Amount the customer will borrow", InputType.TYPE_CLASS_NUMBER, R.drawable.ic_rupee) {
                     v.loanAmount = it; loanRefresh?.invoke()
                 }
                 addView(error, lp().margins(context, t = 4))
@@ -1342,7 +1344,7 @@ class VisitActivity : AppCompatActivity() {
         v.subsidyOn && v.bankDocs.isEmpty() -> "Add a photo of the bank proof for subsidy"
         v.funding.isBlank() -> "Choose the project funding: Own fund or Loan"
         v.isLoan && (Fmt.parse(v.loanAmount) ?: 0.0) <= 0 -> "Enter the loan amount"
-        v.isLoan && Money.loanTooHigh(v) -> "Loan can't be more than the project cost of ${Fmt.inr(v.finalPrice)}"
+        v.isLoan && Money.loanTooHigh(v) -> "Loan can't be more than ${Fmt.inr(Money.maxLoan(v))} (project cost less the customer's ${Fmt.num(Money.marginPct(v))}% margin)"
         v.isLoan && v.panDocs.isEmpty() -> "Attach the PAN card photo (needed for the loan)"
         v.isLoan && v.aadhaarDocs.isEmpty() -> "Attach the Aadhaar photo (needed for the loan)"
         v.isLoan && !android.util.Patterns.EMAIL_ADDRESS.matcher(v.email.trim()).matches() ->

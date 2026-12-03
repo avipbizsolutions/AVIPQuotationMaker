@@ -178,6 +178,9 @@ class AppSettings(private val map: Map<String, String>, private val exact: Set<S
             "loan_rate_upto_slab" to "6",
             "loan_rate_above_slab" to "8.25",
             "loan_max_years" to "10",
+            "loan_margin_upto_3kw" to "10",
+            "loan_margin_above_3kw" to "20",
+            "loan_round_to" to "1000",
             // savings estimate
             "units_per_kw_per_day" to "4",
             "savings_years" to "30", // lifetime savings period = panel warranty
@@ -459,14 +462,30 @@ object Money {
     /** Short description of the slabs, e.g. "6% up to ₹2,00,000 · 8.25% above". */
     fun rateSlabs(): String = "${Fmt.num(loanRate(slab()))}% up to ${Fmt.inr(slab())} · ${Fmt.num(loanRate(slab() + 1))}% above"
 
-    /** Loan entered is more than the project cost. */
-    fun loanTooHigh(v: Visit): Boolean = (Fmt.parse(v.loanAmount) ?: 0.0) > v.finalPrice + 0.5
+    /**
+     * The customer's own share (margin) the bank asks for: 10% of the project cost for systems up to 3 kW,
+     * 20% above 3 kW (both from App Settings).
+     */
+    fun marginPct(v: Visit): Double =
+        (if ((v.pkg?.kwp ?: 0.0) <= 3.0005) Catalog.settings.num("loan_margin_upto_3kw", 10.0) else Catalog.settings.num("loan_margin_above_3kw", 20.0)).coerceIn(0.0, 90.0)
+
+    /**
+     * The most the bank lends: the project cost less the margin, rounded down to a round figure
+     * (₹2,23,000 at 10% is ₹2,00,700, so the loan is ₹2,00,000).
+     */
+    fun maxLoan(v: Visit): Double {
+        val step = Catalog.settings.num("loan_round_to", 1000.0).coerceAtLeast(1.0)
+        return (Math.floor(v.finalPrice * (100 - marginPct(v)) / 100 / step + 1e-9) * step).coerceIn(0.0, v.finalPrice)
+    }
+
+    /** Loan entered is more than the bank lends for this project. */
+    fun loanTooHigh(v: Visit): Boolean = (Fmt.parse(v.loanAmount) ?: 0.0) > maxLoan(v) + 0.5
     fun maxYears(): Int = Catalog.settings.num("loan_max_years", 10.0).toInt().coerceAtLeast(1)
 
-    /** Loan amount, never more than the project cost. */
+    /** Loan amount: what was entered, else the most the bank lends; never more than that. */
     fun loanAmount(v: Visit): Double =
         (Fmt.parse(v.loanAmount)?.takeIf { it > 0 }
-            ?: (v.finalPrice - (Fmt.parse(v.downPayment) ?: 0.0))).coerceIn(0.0, v.finalPrice)
+            ?: (v.finalPrice - (Fmt.parse(v.downPayment) ?: 0.0))).coerceIn(0.0, maxLoan(v))
 
     /** What the customer pays from own funds when taking a loan. */
     fun downPayment(v: Visit): Double = (v.finalPrice - loanAmount(v)).coerceAtLeast(0.0)
