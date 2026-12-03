@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Push notifications (Firebase): the project file comes from a GitHub secret at build time and is never in the repository.
+// A build without it still works, without push notifications.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 android {
     namespace = "com.avip.quotationmaker"
     compileSdk = 34
@@ -60,6 +64,9 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // push notifications: the office tells the phone at once when a lead is given to its person
+    implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
+    implementation("com.google.firebase:firebase-messaging")
     // GPS camera for site photos (same as AVIP GPSCam)
     val camerax = "1.3.4"
     implementation("androidx.camera:camera-core:$camerax")
