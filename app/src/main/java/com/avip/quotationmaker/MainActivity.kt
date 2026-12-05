@@ -127,14 +127,23 @@ class MainActivity : AppCompatActivity() {
         if (!RouteLog.hasConsented(this)) {
             AlertDialog.Builder(this)
                 .setTitle(L("Location recording"))
-                .setMessage(L("On working days (9 AM to 8 PM) this app records your location for route and attendance, as informed by the office in writing. A notice stays on while it records. Only the founders can see the report."))
+                .setMessage(L("On working days (9 AM to 8 PM) this app records your location for route and attendance, as informed by the office in writing. A notice stays on while it records. Only the founders can see it: your day's route, and your current location on the team map (updated about every 5 minutes)."))
                 .setCancelable(false)
                 .setPositiveButton(L("I understand")) { _, _ ->
                     RouteLog.setConsented(this)
+                    RouteLog.setLiveNoticeSeen(this)
                     setupRouteLogging()
                 }
                 .show()
             return
+        }
+        if (!RouteLog.liveNoticeSeen(this)) { // told once to those who agreed before the team map existed
+            AlertDialog.Builder(this)
+                .setTitle(L("Location recording"))
+                .setMessage(L("New: besides your day's route, the founders can now also see your current location on the team map during working hours (9 AM to 8 PM), updated about every 5 minutes. Nothing is recorded outside working hours."))
+                .setCancelable(false)
+                .setPositiveButton(L("I understand")) { _, _ -> RouteLog.setLiveNoticeSeen(this) }
+                .show()
         }
         if (RouteLog.locationGranted(this)) RouteLog.ensure(this)
         if (LocationGate.blocked(this)) showLocationGate() else { runCatching { gate?.dismiss() }; gate = null }

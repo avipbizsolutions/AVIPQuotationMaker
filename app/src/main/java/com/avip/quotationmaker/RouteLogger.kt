@@ -24,7 +24,7 @@ import java.util.Calendar
 /**
  * Field route log for the sales team. The app records the executive's location on working days
  * (9 AM to 8 PM) and the founders (and only the founders) can see each person's day route as a
- * report. Staff are told about this recording in writing, and the app shows a standing notice
+ * report, and the current positions on the team map of the web dashboard (sent about every 5 minutes). Staff are told about this recording in writing, and the app shows a standing notice
  * while it is on, so it is not secret to the person being recorded.
  *
  * Points are kept on the phone first and uploaded in small batches, so a weak signal loses nothing.
@@ -38,6 +38,7 @@ object RouteLog {
     private const val MIN_GAP_MS = 150_000L // ~2.5 min between kept points
     private const val MIN_MOVE_M = 40f      // or at least 40 m
     private const val FLUSH_EVERY = 6       // send to the office after this many points
+    private const val FLUSH_MS = 300_000L   // or at least every 5 minutes (the founders' team map)
     const val EXTRA_CONSENTED = "routeConsent"
 
     fun enabled(c: Context): Boolean {
@@ -54,6 +55,9 @@ object RouteLog {
 
     private fun p(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun hasConsented(c: Context) = p(c).getBoolean(EXTRA_CONSENTED, false)
+    /** Seen the notice that the founders can also see the current location (team map); asked once of those who agreed before. */
+    fun liveNoticeSeen(c: Context) = p(c).getBoolean("liveNotice", false)
+    fun setLiveNoticeSeen(c: Context) = p(c).edit().putBoolean("liveNotice", true).apply()
     fun setConsented(c: Context) = p(c).edit().putBoolean(EXTRA_CONSENTED, true).apply()
 
     /** True once the person has granted at least foreground location (needed to record at all). */
@@ -75,7 +79,7 @@ object RouteLog {
         pr.edit().putString("buf", buf.toString())
             .putLong("lastAt", at).putLong("lastLat", java.lang.Double.doubleToRawLongBits(lat)).putLong("lastLng", java.lang.Double.doubleToRawLongBits(lng))
             .apply()
-        if (buf.length() >= FLUSH_EVERY) flush(c)
+        if (buf.length() >= FLUSH_EVERY || at - pr.getLong("lastFlush", 0) >= FLUSH_MS) flush(c)
     }
 
     /** Hands the buffered points to the upload queue (sent when there is internet). */
@@ -84,7 +88,7 @@ object RouteLog {
         val buf = try { JSONArray(pr.getString("buf", "[]")) } catch (_: Exception) { JSONArray() }
         if (buf.length() == 0) return
         Remote.queue(c, JSONObject().put("kind", "routePing").put("points", buf))
-        pr.edit().remove("buf").apply()
+        pr.edit().remove("buf").putLong("lastFlush", System.currentTimeMillis()).apply()
     }
 
     /** Starts or stops the recording service to match the setting, the window and the login. */
@@ -124,7 +128,7 @@ class RouteService : Service() {
             lm = getSystemService(LOCATION_SERVICE) as LocationManager
             try {
                 listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).forEach { pr ->
-                    if (lm!!.isProviderEnabled(pr)) lm!!.requestLocationUpdates(pr, 120_000L, 30f, listener, mainLooper)
+                    if (lm!!.isProviderEnabled(pr)) lm!!.requestLocationUpdates(pr, 60_000L, 0f, listener, mainLooper) // also when standing still: record() keeps one point per ~2.5 min
                 }
                 lm!!.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { RouteLog.record(applicationContext, it.latitude, it.longitude, System.currentTimeMillis()) }
             } catch (_: SecurityException) { stopSelf() }
@@ -141,7 +145,7 @@ class RouteService : Service() {
         val n = NotificationCompat.Builder(this, ch)
             .setSmallIcon(R.drawable.ic_stat_update)
             .setContentTitle(L("AVIP Solar Sales — on duty"))
-            .setContentText(L("Location is recorded on working days (9 AM–8 PM) for route and attendance."))
+            .setContentText(L("Location is recorded on working days (9 AM–8 PM). The founders can see it on the team map."))
             .setOngoing(true).setContentIntent(open).setPriority(NotificationCompat.PRIORITY_LOW).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(7702, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         else startForeground(7702, n)

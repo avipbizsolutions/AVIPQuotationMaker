@@ -8,6 +8,11 @@ package com.avip.quotationmaker
 object Hindi {
     val words: Map<String, String> = hashMapOf(
         "Unnamed customer" to "बिना नाम का Customer",
+        "Location recording" to "Location record",
+        "I understand" to "मैं समझ गया/गई",
+        "On working days (9 AM to 8 PM) this app records your location for route and attendance, as informed by the office in writing. A notice stays on while it records. Only the founders can see it: your day's route, and your current location on the team map (updated about every 5 minutes)." to "Working days में (सुबह 9 से रात 8 बजे तक) यह app route और attendance के लिए आपकी location record करता है, जैसा office ने लिखित में बताया है। Record होते समय एक notice दिखता रहता है। इसे सिर्फ Founders देख सकते हैं: आपका दिन का route, और team map पर आपकी अभी की location (लगभग हर 5 मिनट में update)।",
+        "New: besides your day's route, the founders can now also see your current location on the team map during working hours (9 AM to 8 PM), updated about every 5 minutes. Nothing is recorded outside working hours." to "नया: दिन के route के साथ अब Founders working hours (सुबह 9 से रात 8 बजे) में team map पर आपकी अभी की location भी देख सकते हैं, जो लगभग हर 5 मिनट में update होती है। Working hours के बाहर कुछ record नहीं होता।",
+        "Location is recorded on working days (9 AM–8 PM). The founders can see it on the team map." to "Working days में (सुबह 9 से रात 8 बजे) location record होती है। Founders इसे team map पर देख सकते हैं।",
         "Survey started" to "Survey शुरू हुआ",
         "Converted" to "Converted",
         "Lost" to "Lost",
