@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
         if (callGate?.isShowing == true || isFinishing) return
         callGate = AlertDialog.Builder(this)
             .setTitle(L("Call tracking"))
-            .setMessage(L(CALL_NOTICE) + "\n\n" + L("This app works only with this permission. Press Allow now and choose Allow. If the phone does not ask, press Open settings, then Permissions, then Call logs, and choose Allow."))
+            .setMessage("${L(CALL_NOTICE)}\n\n" + L("This app works only with this permission. Press Allow now and choose Allow. If the phone does not ask, press Open settings, then Permissions, then Call logs, and choose Allow.").toString())
             .setCancelable(false)
             .setPositiveButton(L("Allow now")) { _, _ ->
                 callGate = null
