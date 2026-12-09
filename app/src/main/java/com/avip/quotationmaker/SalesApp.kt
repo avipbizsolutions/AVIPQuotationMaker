@@ -36,10 +36,11 @@ class SalesApp : Application() {
                 main.removeCallbacks(tick)
                 if (exempt(a)) return
                 // without location "Allow all the time" a recorded person gets no further than the home screen, which asks for it
-                if (a !is MainActivity && LocationGate.blocked(a)) {
+                if (a !is MainActivity && (LocationGate.blocked(a) || CallTracker.blocked(a))) {
                     a.startActivity(Intent(a, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                     return
                 }
+                CallTracker.scan(a)
                 if (needed) show(a) else { check(); main.postDelayed(tick, EVERY) }
             }
             override fun onActivityPaused(a: Activity) {

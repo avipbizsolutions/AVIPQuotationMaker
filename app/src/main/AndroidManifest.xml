@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- calls with the customers of the leads (only those numbers are sent; founders see the report) -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -116,6 +118,7 @@
         <activity android:name=".ScheduleActivity" android:exported="false" />
         <activity android:name=".TeamLeadsActivity" android:exported="false" />
         <activity android:name=".RouteReportActivity" android:exported="false" />
+        <activity android:name=".CallReportActivity" android:exported="false" />
         <activity android:name=".DocumentsActivity" android:exported="false" />
 
 

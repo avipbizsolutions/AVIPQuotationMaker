@@ -411,5 +411,8 @@ object Hindi {
         "Installation wanted: " to "Installation चाहिए: ",
         "Updated " to "Update हुआ ",
         " to check before sending to the customer." to " customer को भेजने से पहले check करें।",
+        "Call tracking" to "Call record",
+        "This app reads your phone's call history to record your calls with the customers of your leads: the time, outgoing or incoming, and how long you spoke. Only calls with your leads' numbers are sent to the office; your personal calls are never sent. Only the founders can see the call report, as informed by the office in writing." to "यह app आपके phone की call history पढ़कर आपकी leads के customers के साथ हुई calls record करता है: समय, outgoing या incoming, और कितनी देर बात हुई। Office को सिर्फ आपकी leads के numbers वाली calls जाती हैं; आपकी personal calls कभी नहीं भेजी जातीं। Call report सिर्फ founders देख सकते हैं, जैसा office ने लिखकर बताया है।",
+        "This app works only with this permission. Press Allow now and choose Allow. If the phone does not ask, press Open settings, then Permissions, then Call logs, and choose Allow." to "यह app इस permission के बिना नहीं चलेगा। Allow now दबाएँ और Allow चुनें। अगर phone न पूछे तो Open settings दबाएँ, फिर Permissions, फिर Call logs, और Allow चुनें।",
     )
 }

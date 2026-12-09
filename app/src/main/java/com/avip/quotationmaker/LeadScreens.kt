@@ -112,6 +112,8 @@ object CallLog {
         p.edit().remove("calling").apply()
         return if (System.currentTimeMillis() - p.getLong("callingAt", 0) < 3 * 3_600_000L) id else null
     }
+    /** When the last call from the app was started (for finding it in the phone's call history). */
+    fun startedAt(a: Activity): Long = a.getSharedPreferences("leads", 0).getLong("callingAt", 0)
 }
 
 private fun Activity.pickDateTime(initial: Long, onPick: (Long) -> Unit) {
@@ -343,7 +345,7 @@ class LeadActivity : AppCompatActivity() {
         l = LeadStore.get(this, l.id) ?: run { finish(); return }
         render()
         // back from a call started here: ask how it went
-        if (CallLog.take(this) == l.id) body.post { callResult() }
+        if (CallLog.take(this) == l.id) { CallTracker.scan(this, force = true); body.post { callResult() } }
     }
 
     /** A manager or founder moves the lead to another person. Only a founder may give it to a franchisee (the office checks this too). */
@@ -484,6 +486,16 @@ class LeadActivity : AppCompatActivity() {
         var pick = -1
         val note = input(tr("Note (अगर हो)", "Note (optional)"), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         val box = vertical(18) { }
+        // what the phone's call history says about this call (the office gets it on its own)
+        val since = CallLog.startedAt(this).takeIf { System.currentTimeMillis() - it < 3 * 3_600_000L } ?: (System.currentTimeMillis() - 3 * 3_600_000L)
+        val last = CallTracker.latest(this, l.mobile, since)
+        if (last != null) {
+            val spoke = last.dur > 0 && (last.dir == "out" || last.dir == "in")
+            box.addView(text(if (spoke) tr("बात हुई · ", "Connected · ") + CallTracker.duration(last.dur) else tr("Call नहीं उठा", "Not answered"), 14f,
+                if (spoke) Ui.BRAND else 0xFFB3261E.toInt(), bold = true) {
+                background = rounded(if (spoke) Ui.BRAND_LIGHT else 0xFFFCE8E6.toInt(), dpf(10f)); setPadding(dp(12), dp(8), dp(12), dp(8))
+            }, lp().margins(this, b = 10))
+        }
         val rows = vertical { }
         opts.forEachIndexed { i, o ->
             rows.addView(text(o, 15f, Ui.TEXT, bold = true) {

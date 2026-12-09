@@ -84,6 +84,7 @@ object RouteLog {
 
     /** Hands the buffered points to the upload queue (sent when there is internet). */
     fun flush(c: Context) {
+        CallTracker.scan(c) // calls with leads go to the office together with the route
         val pr = p(c)
         val buf = try { JSONArray(pr.getString("buf", "[]")) } catch (_: Exception) { JSONArray() }
         if (buf.length() == 0) return

@@ -174,6 +174,7 @@ class MoreActivity : AppCompatActivity() {
         if (!founderOnly && !backend) add(row(tr("मेरी Schedule", "My schedule"), tr("Visits और call-backs, 14 दिन", "Visits and call-backs, next 14 days"), R.drawable.ic_calendar) { go(ScheduleActivity::class.java) })
         if (Officer.teamView(this) && !founderOnly)
             add(row("Team Leads", tr("Assign और pipeline", "Assign leads and see the pipeline"), R.drawable.ic_person) { go(TeamLeadsActivity::class.java) })
+        if (Officer.founder(this)) add(row("Calls", tr("Leads से हुई calls और बात का समय", "Calls with leads, talk time, leads not called"), R.drawable.ic_call) { go(CallReportActivity::class.java) })
         if (Officer.founder(this)) add(row("Day Route Report", tr("हर executive का दिन का route", "Each executive's day route"), R.drawable.ic_location) { go(RouteReportActivity::class.java) })
         if (!Nav.has(this, "receipts") && (ReceiptStore.canMake(this) || ReceiptStore.seesAll(this)))
             add(row("Cash Receipts", if (ReceiptStore.seesAll(this)) "Every receipt made by the team" else "Receipts you made · make a new one", R.drawable.ic_rupee) { go(ReceiptsActivity::class.java) })

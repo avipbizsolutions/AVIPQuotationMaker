@@ -37,6 +37,13 @@ class MainActivity : AppCompatActivity() {
     }
     private var bgAsked = 0L
     private var gate: AlertDialog? = null
+    private var callGate: AlertDialog? = null
+    private var callAsked = 0L
+    private val callPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) CallTracker.scan(this, force = true)
+        // the phone did not even ask (refused before): the app's settings page is the only way left
+        else if (callAsked > 0 && System.currentTimeMillis() - callAsked < 800) openAppSettings()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,6 +122,38 @@ class MainActivity : AppCompatActivity() {
         DeviceReport.send(this)
         refreshLeads()
         setupRouteLogging()
+        setupCallTracking()
+    }
+
+    /**
+     * Calls with the customers of the leads are recorded from the phone's call history (staff and franchisees, as
+     * informed by the office in writing). Without the permission the app does not run for them: a box that cannot be
+     * closed, which goes away by itself once the permission is given.
+     */
+    private fun setupCallTracking() {
+        if (!CallTracker.required(this)) { runCatching { callGate?.dismiss() }; callGate = null; return }
+        if (CallTracker.granted(this)) {
+            runCatching { callGate?.dismiss() }; callGate = null
+            CallTracker.scan(this)
+            if (!CallTracker.noticeSeen(this)) AlertDialog.Builder(this).setTitle(L("Call tracking")).setMessage(L(CALL_NOTICE))
+                .setCancelable(false).setPositiveButton(L("I understand")) { _, _ -> CallTracker.setNoticeSeen(this) }.show()
+            return
+        }
+        // one box at a time: the location questions come first
+        if (gate?.isShowing == true || (RouteLog.enabled(this) && (!RouteLog.hasConsented(this) || LocationGate.blocked(this)))) return
+        if (callGate?.isShowing == true || isFinishing) return
+        callGate = AlertDialog.Builder(this)
+            .setTitle(L("Call tracking"))
+            .setMessage(L(CALL_NOTICE) + "\n\n" + L("This app works only with this permission. Press Allow now and choose Allow. If the phone does not ask, press Open settings, then Permissions, then Call logs, and choose Allow."))
+            .setCancelable(false)
+            .setPositiveButton(L("Allow now")) { _, _ ->
+                callGate = null
+                CallTracker.setNoticeSeen(this)
+                callAsked = System.currentTimeMillis()
+                callPerm.launch(android.Manifest.permission.READ_CALL_LOG)
+            }
+            .setNeutralButton(L("Open settings")) { _, _ -> callGate = null; CallTracker.setNoticeSeen(this); openAppSettings() }
+            .create().also { it.show() }
     }
 
     /**
@@ -176,6 +215,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         runCatching { gate?.dismiss() }; gate = null
+        runCatching { callGate?.dismiss() }; callGate = null
     }
 
     private fun build() {
@@ -460,7 +500,7 @@ class MainActivity : AppCompatActivity() {
         add(shortcuts(listOfNotNull(
             Triple(R.drawable.ic_pdf, "Quote") { go(PriceListActivity::class.java) },
             receiptShortcut(),
-            Triple(R.drawable.ic_folder, "Documents") { go(DocumentsActivity::class.java) },
+            Triple(R.drawable.ic_call, "Calls") { go(CallReportActivity::class.java) },
             Triple(R.drawable.ic_location, tr("Day route", "Routes")) { go(RouteReportActivity::class.java) },
         )))
     }

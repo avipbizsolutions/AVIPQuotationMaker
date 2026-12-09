@@ -67,6 +67,11 @@ const ROUTE_HEADERS = ['Date', 'Executive', 'Exec Mobile', 'First', 'Last', 'Poi
 const ROUTE_MAX = 2000; // points kept per person per day
 const TZ = 'Asia/Kolkata';
 
+// Calls with the customers of assigned leads, read by the app from the phone's call history (staff and franchisees
+// are told in writing; only calls with a lead's number leave the phone). The report is for the founders only.
+const CALL_HEADERS = ['Date', 'Executive', 'Exec Mobile', 'Lead ID', 'Customer', 'Customer Mobile', 'Direction', 'Started', 'Duration (s)', 'Received', 'Key'];
+const CALL_DIRS = { out: 'Outgoing', in: 'Incoming', missed: 'Missed', rejected: 'Rejected' };
+
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
@@ -95,6 +100,7 @@ function doPost(e) {
     }
     if (d.kind === 'leadCheck') return reply(leadCheck(SpreadsheetApp.getActiveSpreadsheet(), u, d));
     if (d.kind === 'routeReport') return reply(routeReport(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // founders only, read only
+    if (d.kind === 'callReport') return reply(callReport(SpreadsheetApp.getActiveSpreadsheet(), u, d)); // founders only, read only
     if (d.kind === 'docs') return reply(listDocs()); // field documents from the shared Drive folder, read only
     if (d.kind === 'receipts') return reply(receiptsFor(SpreadsheetApp.getActiveSpreadsheet(), u)); // cash receipts, read only
     if (d.kind === 'invoices') return reply(invoicesFor(SpreadsheetApp.getActiveSpreadsheet(), u)); // tax invoices, read only
@@ -107,6 +113,7 @@ function doPost(e) {
     else if (d.kind === 'officer') saveOfficer(book, d);
     else if (d.kind === 'leadSave') return reply(Object.assign({ ok: true }, saveLead(book, u, d.lead || {})));
     else if (d.kind === 'routePing') return reply(Object.assign({ ok: true }, routePing(book, u, d)));
+    else if (d.kind === 'callLog') return reply(Object.assign({ ok: true }, callLog(book, u, d)));
     else if (d.kind === 'receipt') saveReceipt(book, u, d);
     else if (d.kind === 'cibil') saveCibil(book, u, d);
     else if (d.kind === 'invoice') return reply({ ok: true, invoice: saveInvoice(book, u, d) });
@@ -959,6 +966,134 @@ function routeReport(book, u, d) {
   const execs = people.map(function (p) { return { name: p.name, mobile: p.mobile, hasData: !!execsSeen[p.mobile] }; });
   Object.keys(execsSeen).forEach(function (m) { if (!people.some(function (p) { return p.mobile === m; })) execs.push({ name: execsSeen[m], mobile: m, hasData: true }); });
   return { ok: true, date: want, routes: out, execs: execs };
+}
+
+
+// ---------------------------------------------------------------- call tracking (telecalling)
+
+function callSheet(book) { return tab(book, 'Calls', CALL_HEADERS); }
+function COLC(h) { return CALL_HEADERS.indexOf(h) + 1; }
+
+/**
+ * A phone sends the calls it found in its call history with the numbers of its leads:
+ * [{ leadId, mobile, dir: out|in|missed|rejected, at: ms, dur: seconds }]. Each call is kept once.
+ */
+function callLog(book, u, d) {
+  const list = Array.isArray(d.calls) ? d.calls.slice(0, 500) : [];
+  if (!list.length) return { added: 0 };
+  const me = last10(u.mobile);
+  const now = Date.now();
+  // the person's leads by id and by number (a call is kept only with a lead's own number)
+  const byId = {}, byMobile = {};
+  leadRows(book).rows.forEach(function (x) {
+    const l = leadOut(x.v);
+    byId[l.id] = l;
+    const m = last10(l.mobile);
+    if (m && (!byMobile[m] || sameMobile(l.execMobile, me))) byMobile[m] = l;
+  });
+  const sh = callSheet(book);
+  const n = sh.getLastRow() - 1;
+  const seen = {};
+  if (n > 0) {
+    const from = Math.max(2, sh.getLastRow() - 5000 + 1);
+    sh.getRange(from, COLC('Key'), sh.getLastRow() - from + 1, 1).getValues().forEach(function (r) { seen[clean(r[0])] = true; });
+  }
+  const rows = [];
+  list.forEach(function (c) {
+    const dir = CALL_DIRS[clean(c && c.dir)];
+    const at = Number(c && c.at) || 0;
+    const mob = last10(c && c.mobile);
+    if (!dir || mob.length !== 10 || at < now - 40 * 86400000 || at > now + 3600000) return;
+    let l = byId[clean(c.leadId, 40)];
+    if (!l || last10(l.mobile) !== mob) l = byMobile[mob];
+    if (!l) return;
+    const dur = Math.max(0, Math.min(36000, Math.round(Number(c.dur) || 0)));
+    const key = me + '|' + mob + '|' + Math.round(at / 1000);
+    if (seen[key]) return;
+    seen[key] = true;
+    rows.push([dayKey(at), clean(u.name), "'" + me, l.id, clean(l.name), "'" + mob, dir, new Date(at), dur, new Date(), key]);
+  });
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, CALL_HEADERS.length).setValues(rows);
+  return { added: rows.length };
+}
+
+/** When the lead was given to its present executive: the last "assign" in its history, else when it was made. */
+function assignedAt_(l) {
+  let t = 0;
+  (l.history || []).forEach(function (h) { if (h && h.kind === 'assign' && Number(h.at) > t) t = Number(h.at); });
+  return t || l.createdAt || 0;
+}
+
+/**
+ * Founders only: the calling report for a period (from..to, yyyy-MM-dd, India time; one executive or all).
+ * people: per person counts and talk time; calls: the calls themselves (newest first);
+ * pending: open leads whose executive has not yet spoken with the customer since the lead was given.
+ */
+function callReport(book, u, d) {
+  if (!isFounder(u)) return { ok: false, error: 'Only the founders can open the call report.' };
+  const today = dayKey(Date.now());
+  let from = /^\d{4}-\d{2}-\d{2}$/.test(clean(d.from)) ? clean(d.from) : today;
+  let to = /^\d{4}-\d{2}-\d{2}$/.test(clean(d.to)) ? clean(d.to) : from;
+  if (to < from) { const t = to; to = from; from = t; }
+  const want = last10(d.execMobile);
+  const sh = callSheet(book);
+  const n = sh.getLastRow() - 1;
+  const all = n > 0 ? sh.getRange(2, 1, n, CALL_HEADERS.length).getValues() : [];
+  const C = function (h) { return CALL_HEADERS.indexOf(h); };
+  const calls = all.map(function (r) {
+    return { day: r[C('Date')] instanceof Date ? dayKey(r[C('Date')].getTime()) : clean(r[C('Date')]).slice(0, 10),
+      exec: clean(r[C('Executive')]), execMobile: last10(r[C('Exec Mobile')]), leadId: clean(r[C('Lead ID')]),
+      customer: clean(r[C('Customer')]), mobile: last10(r[C('Customer Mobile')]), dir: clean(r[C('Direction')]),
+      at: ms(r[C('Started')]), dur: Number(r[C('Duration (s)')]) || 0 };
+  });
+  // spoken with: an outgoing or incoming call that connected
+  const spoke = {};
+  calls.forEach(function (c) {
+    if ((c.dir === 'Outgoing' || c.dir === 'Incoming') && c.dur > 0) {
+      const k = c.execMobile + '|' + c.mobile;
+      (spoke[k] = spoke[k] || []).push(c.at);
+    }
+  });
+  const dialled = {};
+  calls.forEach(function (c) { if (c.dir === 'Outgoing') { const k = c.execMobile + '|' + c.mobile; (dialled[k] = dialled[k] || []).push(c.at); } });
+  const inRange = calls.filter(function (c) { return c.day >= from && c.day <= to && (!want || c.execMobile === want); });
+  const people = {};
+  function person(name, mobile) {
+    return people[mobile] = people[mobile] || { name: name, mobile: mobile, dialled: 0, connected: 0, notAnswered: 0, incoming: 0, missed: 0,
+      talkSec: 0, customers: 0, firstAt: 0, lastAt: 0, pending: 0, _c: {} };
+  }
+  inRange.forEach(function (c) {
+    const p = person(c.exec, c.execMobile);
+    if (c.dir === 'Outgoing') { p.dialled++; if (c.dur > 0) p.connected++; else p.notAnswered++; }
+    else if (c.dir === 'Incoming') { if (c.dur > 0) p.incoming++; else p.missed++; }
+    else p.missed++;
+    p.talkSec += c.dur;
+    p._c[c.mobile] = true;
+    if (!p.firstAt || c.at < p.firstAt) p.firstAt = c.at;
+    if (c.at > p.lastAt) p.lastAt = c.at;
+  });
+  // open leads not yet spoken with since they were given
+  const pending = [];
+  const now = Date.now();
+  leadRows(book).rows.forEach(function (x) {
+    const l = leadOut(x.v);
+    const em = last10(l.execMobile), cm = last10(l.mobile);
+    if (!em || !cm || l.stage === 'Booked' || l.stage === 'Lost') return;
+    if (want && em !== want) return;
+    const since = assignedAt_(l);
+    const k = em + '|' + cm;
+    if ((spoke[k] || []).some(function (t) { return t >= since - 60000; })) return;
+    const tries = (dialled[k] || []).filter(function (t) { return t >= since - 60000; });
+    pending.push({ id: l.id, name: l.name, mobile: cm, exec: l.exec, execMobile: em, stage: l.stage, assignedAt: since,
+      hours: Math.round((now - since) / 3600000), tries: tries.length, lastTry: tries.length ? Math.max.apply(null, tries) : 0 });
+    person(l.exec, em).pending++;
+  });
+  pending.sort(function (a, b) { return a.assignedAt - b.assignedAt; });
+  const out = Object.keys(people).map(function (k) {
+    const p = people[k]; p.customers = Object.keys(p._c).length; delete p._c; return p;
+  }).sort(function (a, b) { return b.talkSec - a.talkSec || b.dialled - a.dialled || b.pending - a.pending; });
+  inRange.sort(function (a, b) { return b.at - a.at; });
+  return { ok: true, from: from, to: to, people: out, calls: inRange.slice(0, 1000), callCount: inRange.length, pending: pending.slice(0, 500), pendingCount: pending.length };
 }
 
 
