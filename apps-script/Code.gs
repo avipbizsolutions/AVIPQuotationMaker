@@ -246,12 +246,18 @@ function saveOfficer(book, d) {
 
 const INVOICE_HEADERS = ['Created', 'Invoice No', 'Invoice Date', 'Customer', 'Mobile', 'Address', 'Customer GSTIN', 'System', 'Capacity kW',
   'Total', 'Goods Value', 'Goods GST', 'Service Value', 'Service GST', 'Round Off', 'Visit No', 'Remarks', 'Status', 'Cancelled By', 'Cancelled On',
-  'Made By', 'Maker Mobile', 'Maker Role', 'Ref', 'App Version'];
+  'Made By', 'Maker Mobile', 'Maker Role', 'Ref', 'App Version', 'Edited By', 'Edited On', 'Edit Log'];
 const INVOICE_ROLES = ['Founder', 'Manager', 'Backend Team'];
 const INVOICE_PREFIX = 'AVS';
 // Supply of a solar power system with installation: 70% of the value is goods at 5%, 30% is service at 18% (8.9% on the whole).
 const INVOICE_TAX = { goodsShare: 0.7, goodsRate: 0.05, serviceRate: 0.18 };
-function invoiceSheet(book) { return tab(book, 'Tax Invoices', INVOICE_HEADERS); }
+function invoiceSheet(book) {
+  const sh = tab(book, 'Tax Invoices', INVOICE_HEADERS);
+  // columns added later (Edited By, Edited On, Edit Log) get their headings once
+  const h = sh.getRange(1, 1, 1, INVOICE_HEADERS.length).getValues()[0];
+  if (clean(h[INVOICE_HEADERS.length - 1]) !== INVOICE_HEADERS[INVOICE_HEADERS.length - 1]) sh.getRange(1, 1, 1, INVOICE_HEADERS.length).setValues([INVOICE_HEADERS]);
+  return sh;
+}
 function IC(h) { return INVOICE_HEADERS.indexOf(h) + 1; }
 function r2(x) { return Math.round(x * 100) / 100; }
 function ist(d, f) { return Utilities.formatDate(d, 'Asia/Kolkata', f); }
@@ -263,14 +269,32 @@ function fyOf(d) {
   return String(a).slice(2) + '-' + String(a + 1).slice(2);
 }
 
-/** The amount the customer pays (GST inside it) split into taxable values and tax. The parts always add up to the total. */
+/**
+ * The amount the customer pays (GST inside it) split into taxable values and tax. The parts add up to the total
+ * exactly, to the paisa: the taxable values are moved by a few paise where needed, so no round-off line is printed.
+ * Each tax is in two equal halves (CGST and SGST), so the halves printed on the invoice add up too.
+ */
 function invoiceSplit(total) {
   const t = INVOICE_TAX;
-  const taxable = total / (1 + t.goodsShare * t.goodsRate + (1 - t.goodsShare) * t.serviceRate);
-  const goods = r2(taxable * t.goodsShare), service = r2(taxable * (1 - t.goodsShare));
-  // each tax in two equal halves (CGST and SGST), so the halves printed on the invoice add up exactly
-  const goodsGst = r2(Math.round(goods * t.goodsRate * 50) / 50), serviceGst = r2(Math.round(service * t.serviceRate * 50) / 50);
-  return { goods: goods, goodsGst: goodsGst, service: service, serviceGst: serviceGst, roundOff: r2(total - goods - goodsGst - service - serviceGst) };
+  const P = Math.round(total * 100); // in paise
+  const taxable = P / (1 + t.goodsShare * t.goodsRate + (1 - t.goodsShare) * t.serviceRate);
+  const g0 = Math.round(taxable * t.goodsShare), s0 = Math.round(taxable * (1 - t.goodsShare));
+  const even = function (x) { return 2 * Math.round(x / 2); }; // tax in whole paise that halves evenly
+  let best = null;
+  for (let dg = -6; dg <= 6; dg++) {
+    for (let ds = -6; ds <= 6; ds++) {
+      const g = g0 + dg, sv = s0 + ds, gt = even(g * t.goodsRate), st = even(sv * t.serviceRate);
+      const off = P - g - gt - sv - st, cost = Math.abs(off) * 1000 + Math.abs(dg) + Math.abs(ds);
+      if (!best || cost < best.cost) best = { cost: cost, g: g, gt: gt, sv: sv, st: st, off: off };
+    }
+  }
+  return { goods: best.g / 100, goodsGst: best.gt / 100, service: best.sv / 100, serviceGst: best.st / 100, roundOff: best.off / 100 };
+}
+
+/** The project cost as typed: "1,99,000", "₹ 199000", "199000.00" all give 199000 (whole rupees). */
+function invoiceTotal_(v) {
+  const n = typeof v === 'number' ? v : Number(String(v === undefined || v === null ? '' : v).replace(/[^0-9.]/g, ''));
+  return Math.round(n || 0);
 }
 
 /**
@@ -283,7 +307,7 @@ function saveInvoice(book, u, d) {
   const ref = clean(d.ref, 60);
   if (!/^[0-9A-Za-z-]{8,60}$/.test(ref)) throw new Error('Update the app to make a tax invoice.');
   const name = clean(d.name, 100), address = clean(d.address, 300), system = clean(d.system, 200);
-  const total = Math.round(Number(d.total) || 0);
+  const total = invoiceTotal_(d.total);
   if (name.length < 2) throw new Error('Customer name is missing.');
   if (address.length < 5) throw new Error('Customer address is missing.');
   if (system.length < 3) throw new Error('The solar system is missing.');
@@ -306,7 +330,7 @@ function saveInvoice(book, u, d) {
   const x = invoiceSplit(total);
   const row = [today, no, date, name, "'" + last10(d.mobile), address, gstin, system, Number(d.kw) > 0 ? r2(Number(d.kw)) : '', total,
     x.goods, x.goodsGst, x.service, x.serviceGst, x.roundOff, clean(d.visitNo, 40), clean(d.remarks, 300), 'Issued', '', '',
-    u.name, "'" + last10(u.mobile), clean(u.role), ref, clean(d.appVersion, 20)];
+    u.name, "'" + last10(u.mobile), clean(u.role), ref, clean(d.appVersion, 20), '', '', ''];
   sh.appendRow(row);
   return invoiceOut(row);
 }
@@ -317,7 +341,7 @@ function invoiceOut(r) {
     gstin: clean(c('Customer GSTIN')), system: clean(c('System')), kw: Number(c('Capacity kW')) || 0, total: Number(c('Total')) || 0,
     goods: Number(c('Goods Value')) || 0, goodsGst: Number(c('Goods GST')) || 0, service: Number(c('Service Value')) || 0, serviceGst: Number(c('Service GST')) || 0,
     roundOff: Number(c('Round Off')) || 0, visitNo: clean(c('Visit No')), remarks: clean(c('Remarks')), cancelled: clean(c('Status')) === 'Cancelled',
-    cancelledBy: clean(c('Cancelled By')), by: clean(c('Made By')), byMobile: last10(c('Maker Mobile')), byRole: clean(c('Maker Role')), ref: clean(c('Ref')),
+    cancelledBy: clean(c('Cancelled By')), editedBy: clean(c('Edited By')), editedOn: ms(c('Edited On')), by: clean(c('Made By')), byMobile: last10(c('Maker Mobile')), byRole: clean(c('Maker Role')), ref: clean(c('Ref')),
     goodsRate: INVOICE_TAX.goodsRate * 100, serviceRate: INVOICE_TAX.serviceRate * 100 };
 }
 
@@ -330,6 +354,57 @@ function invoicesFor(book, u) {
   const list = rows.filter(function (r) { return clean(r[IC('Invoice No') - 1]); }).map(invoiceOut)
     .filter(function (x) { return all || sameMobile(x.byMobile, u.mobile); });
   return { ok: true, invoices: list.slice(-1000).reverse(), all: all };
+}
+
+/**
+ * Founders only: corrects an invoice that is not cancelled. The number stays; the date stays in the number's
+ * financial year. The GST is worked out again from the new cost. What it said before is kept in the Edit Log.
+ */
+function editInvoice(book, u, number, d) {
+  if (!isFounder(u)) throw new Error('Only a founder can edit a tax invoice.');
+  const sh = invoiceSheet(book);
+  const last = sh.getLastRow();
+  const no = clean(number);
+  const ids = last > 1 ? sh.getRange(2, IC('Invoice No'), last - 1, 1).getValues().map(function (r) { return clean(r[0]); }) : [];
+  const i = ids.indexOf(no);
+  if (!no || i < 0) throw new Error('This invoice is not in the list.');
+  const rng = sh.getRange(i + 2, 1, 1, INVOICE_HEADERS.length);
+  const row = rng.getValues()[0];
+  const c = function (h) { return row[IC(h) - 1]; };
+  if (clean(c('Status')) === 'Cancelled') throw new Error('A cancelled invoice cannot be edited.');
+  const name = clean(d.name, 100), address = clean(d.address, 300), system = clean(d.system, 200);
+  const total = invoiceTotal_(d.total);
+  if (name.length < 2) throw new Error('Customer name is missing.');
+  if (address.length < 5) throw new Error('Customer address is missing.');
+  if (system.length < 3) throw new Error('The solar system is missing.');
+  if (!(total >= 1000 && total <= 100000000)) throw new Error('The project cost is not valid.');
+  const gstin = clean(d.gstin, 15).toUpperCase();
+  if (gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) throw new Error('The customer GSTIN is not valid. Leave it blank if the customer has none.');
+  const date = Number(d.date) > 0 ? new Date(Number(d.date)) : new Date(ms(c('Invoice Date')) || Date.now());
+  if (ist(date, 'yyyyMMdd') > ist(new Date(), 'yyyyMMdd')) throw new Error('The invoice date cannot be in the future.');
+  if (no.split('/')[1] !== fyOf(date)) throw new Error('The date must stay in the financial year of the invoice number (' + no.split('/')[1] + ').');
+  const x = invoiceSplit(total);
+  const now = {
+    'Invoice Date': date, 'Customer': name, 'Mobile': "'" + last10(d.mobile), 'Address': address, 'Customer GSTIN': gstin, 'System': system,
+    'Capacity kW': Number(d.kw) > 0 ? r2(Number(d.kw)) : c('Capacity kW'), 'Total': total, 'Goods Value': x.goods, 'Goods GST': x.goodsGst,
+    'Service Value': x.service, 'Service GST': x.serviceGst, 'Round Off': x.roundOff, 'Visit No': clean(d.visitNo, 40),
+  };
+  // what changed, as it was before
+  const show = function (h, v) { return h === 'Invoice Date' ? ist(new Date(ms(v) || 0), 'dd-MM-yyyy') : clean(v).replace(/^'/, ''); };
+  const before = {};
+  ['Invoice Date', 'Customer', 'Mobile', 'Address', 'Customer GSTIN', 'System', 'Capacity kW', 'Total', 'Visit No'].forEach(function (h) {
+    if (show(h, c(h)) !== show(h, now[h])) before[h] = show(h, c(h));
+  });
+  if (!Object.keys(before).length) return invoiceOut(row);
+  let log = [];
+  try { log = JSON.parse(clean(c('Edit Log')) || '[]'); } catch (e) { log = []; }
+  log.push({ at: Date.now(), by: clean(u.name), before: before });
+  Object.keys(now).forEach(function (h) { row[IC(h) - 1] = now[h]; });
+  row[IC('Edited By') - 1] = clean(u.name);
+  row[IC('Edited On') - 1] = new Date();
+  row[IC('Edit Log') - 1] = JSON.stringify(log.slice(-20));
+  rng.setValues([row]);
+  return invoiceOut(row);
 }
 
 /** Founders only (checked by the caller). The invoice stays in the list marked Cancelled, and its number is never used again. */
