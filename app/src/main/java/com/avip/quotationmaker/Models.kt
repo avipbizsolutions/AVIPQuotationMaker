@@ -152,7 +152,7 @@ class AppSettings(private val map: Map<String, String>, private val exact: Set<S
             "tagline" to "Energy for Future · One stop solution for all your Solar requirement",
             "phone" to "+91 92881 76289",
             "whatsapp" to "919288176289",
-            "email" to "contact@avipsolar.in",
+            "email" to "support@avipsolar.in",
             "website" to "avipsolar.in",
             "gstin" to "10ABNFA7064N1Z7",
             "address" to "AIIMS - Naubatpur New Nahar Road, Patna - 801109, Bihar",
